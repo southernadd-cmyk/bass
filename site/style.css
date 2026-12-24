@@ -28,6 +28,13 @@ h1{font-size:1.45rem;line-height:1.15;margin:0;color:var(--rust)}
 #download-modal p{margin:0 0 6px;font-size:1rem}#download-modal-speed-text{display:none}
 #download-modal-progress{height:12px;background:#33454d;margin-bottom:8px}#download-modal-progress-fill{height:100%;width:0;background:var(--rust)}
 body.large{font-size:22px}
+/* The game's own lettering, 10 dots tall, so it is sharp at 20 and 30 pixels. Characters it lacks come from a font whose letters are 6 dots wide, so that the words after them stay sharp. */
+@font-face{font-family:Steel Gaps;src:local('Courier New Bold'),local('CourierNewPS-BoldMT'),local('Liberation Mono Bold')}
+@font-face{font-family:Steel;src:url(font/beneath-a-steel-sky-inset.otf);font-display:swap}
+body.steel{font:20px/1.25 Steel,'Steel Gaps',Arial,Helvetica,sans-serif}
+body.steel :is(h1,#said,#menu button b){font-weight:normal}body.steel :is(#said,#help,#menu button small){font-size:20px}body.steel h1{font-size:30px;line-height:1.1}
+body.steel.large:not(.tight),body.steel.large:not(.tight) :is(#said,#menu button small){font-size:30px}
+body.steel #credits{font:.8rem Arial,Helvetica,sans-serif}
 body.contrast{background:#000;--panel:#000;--edge:#fff;--ink:#fff;--muted:#fff;--rust:#fff}
 body.contrast #menu button.sel{background:#fff;color:#000}body.contrast #menu button.sel small{color:#000}
 @media(max-aspect-ratio:1/1){#game{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#stage{width:min(100%,calc(45dvh*4/3))}}

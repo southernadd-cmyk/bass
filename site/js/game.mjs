@@ -3,7 +3,7 @@ import * as E from './engine.mjs';
 import { aim, BUTTONS, walkSpots } from './aim.mjs';
 import { helpLine, lessonLine, modeNote, switchNames } from './controls.mjs';
 const $ = id => document.getElementById(id), store = window.bassStore;
-const saved = store.read('prefs') || {}, prefs = { music: 160, largeText: false, highContrast: false, highlight: 'yellow', ...saved.game };
+const saved = store.read('prefs') || {}, prefs = { music: 160, largeText: false, highContrast: false, highlight: 'yellow', lettering: 'game', ...saved.game };
 const scanPrefs = { ...ScanCore.defaultPrefs(), ...saved.scan }, voice = { enabled: true, voiceName: null, voiceIndex: 0, rate: 1, pitch: 1, volume: 1, ...saved.voice };
 const COLOURS = { yellow: '#ffd84d', cyan: '#5fe9ff', white: '#ffffff', pink: '#ff9ad5' };
 const slots = { started: false, list: [], ...store.read('slots') }; // list: {id, at, place, own}
@@ -19,7 +19,13 @@ const hub = HubBridge.createBridge(window, scanPrefs, voice, { onSettings() { sc
 
 /* ---- drawing ---- */
 const shown = () => ({ ...prefs, ...display });
-function look() { const d = shown(); document.body.classList.toggle('large', !!d.largeText); document.body.classList.toggle('contrast', !!d.highContrast); document.documentElement.style.setProperty('--mark', COLOURS[d.highlight] || COLOURS.yellow); help(); mark(); }
+// Large game lettering takes a lot of room. A list that would be cut off is drawn one size smaller.
+function fit() {
+  const c = document.body.classList, cut = e => e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2; c.remove('tight');
+  if (c.contains('steel') && c.contains('large') && [$('side'), $('text'), $('menu'), ...$('menu').children].some(cut)) c.add('tight');
+}
+addEventListener('resize', fit); document.fonts?.ready.then(fit);
+function look() { const d = shown(); document.body.classList.toggle('large', !!d.largeText); document.body.classList.toggle('contrast', !!d.highContrast); document.body.classList.toggle('steel', d.lettering !== 'plain'); document.documentElement.style.setProperty('--mark', COLOURS[d.highlight] || COLOURS.yellow); help(); mark(); fit(); }
 const setup = () => ({ auto: scanPrefs.mode === 'auto', brake: scanPrefs.brake, parking: scanPrefs.parking, touch, ...switchNames(hub.embedded, () => localStorage.getItem('switch-hub-v1')) });
 function help() { const s = scan.state; $('help').textContent = helpLine(setup(), { parked: s.parked, braked: s.braked }); }
 function render(s) {
@@ -50,7 +56,7 @@ function draw() {
     if (i.note) { const n = document.createElement('small'); n.textContent = i.note; b.append(n); }
     if (i.line) { const c = document.createElement('canvas'); c.width = i.line.w * 3; c.height = i.line.h * 3; E.crop(i.line, c); b.append(c); }
     b.addEventListener('click', () => { if (view.shown.includes(i)) i.activate(); }); return b;
-  }));
+  })); fit();
 }
 
 /* ---- what is in the picture ---- */
@@ -221,6 +227,7 @@ function settings(next) {
   const row = (id, label, value, change) => ({ id, label: `${label}: ${value()}`, activate: () => { change(); savePrefs(); look(); const s = { id, label: `${label}: ${value()}` }; draw(); scan.update(view.shown, { focusId: id, say: s.label }); } });
   open({ name: 'settings', title: 'Settings', text: hub.embedded ? 'Switch, speech and display settings are in the hub.' : '', items: () => [
     row('music', 'Music', () => ['Normal', 'Quiet', 'Off'][MUSIC.indexOf(prefs.music)] || 'Normal', () => { prefs.music = cycle(MUSIC, prefs.music); }),
+    row('lettering', 'Lettering', () => prefs.lettering === 'plain' ? 'Plain' : 'Game', () => { prefs.lettering = prefs.lettering === 'plain' ? 'game' : 'plain'; }),
     ...(hub.embedded ? [] : [
       row('mode', 'Switches', () => scanPrefs.mode === 'auto' ? 'One' : 'Two', () => { scanPrefs.mode = scanPrefs.mode === 'auto' ? 'manual' : 'auto'; scan.prefsChanged(); }),
       row('speed', 'Highlight moves every', () => `${scanPrefs.interval / 1000} seconds`, () => { scanPrefs.interval = cycle(ScanCore.INTERVALS, scanPrefs.interval); }),
