@@ -9,8 +9,11 @@ const slots = { started: false, list: [], ...store.read('slots') }; // list: {id
 const savePrefs = () => store.write('prefs', { game: prefs, scan: scanPrefs, voice }), saveSlots = () => store.write('slots', slots);
 let view = null, touch = false, busyUntil = 0, display = {};
 
+// Choices are not read out over the game's own voices, unless the player has just pressed a switch. The one missed is read afterwards.
+let talking = false, quietSince = 0, owed = false, pressed = 0;
+function say(text, done) { if (talking && Date.now() - pressed > 250) { owed = true; setTimeout(done, 0); } else { owed = false; speech.speak(text, done); } }
 const speech = GameSpeech.createSpeech(voice, { synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance, setTimer: (f, ms) => setTimeout(f, ms), clearTimer: t => clearTimeout(t), announce: t => { $('announcer').textContent = t; } });
-const scan = ScanCore.createScanner({ prefs: scanPrefs, now: () => performance.now(), setTimer: (f, ms) => setTimeout(f, ms), clearTimer: t => clearTimeout(t), speak: (t, done) => speech.speak(t, done), say: t => speech.speak(t), render, isHidden: () => document.hidden });
+const scan = ScanCore.createScanner({ prefs: scanPrefs, now: () => performance.now(), setTimer: (f, ms) => setTimeout(f, ms), clearTimer: t => clearTimeout(t), speak: say, say: t => speech.speak(t), render, isHidden: () => document.hidden });
 const hub = HubBridge.createBridge(window, scanPrefs, voice, { onSettings() { scan.prefsChanged({ fromHub: true }); help(); }, onDisplay(d) { display = d; look(); } });
 
 /* ---- drawing ---- */
@@ -214,11 +217,12 @@ function begin(load) {
 /* ---- following the game ---- */
 let was = '', since = 0, asked = 0;
 // With the newer engine the page knows when a voice is speaking and what it says: the words are shown large, and the highlight waits.
-let talking = false;
 function listen() {
-  const s = E.snapshot(), now = !!s?.talking; if (now) $('said').textContent = s.said || '';
-  if (now === talking) return; talking = now; $('said').hidden = !now;
-  if (now) { speech.cancel(); scan.hold(); } else scan.release();
+  const s = E.snapshot(), now = !!s?.talking, t = Date.now(); if (now) { $('said').textContent = s.said || ''; quietSince = t; }
+  if (now === talking || !now && t - quietSince < 700) return; talking = now; $('said').hidden = !now; // a short gap between two lines does not count
+  if (now) { speech.cancel(); scan.hold(); return; }
+  const item = scan.state.items[scan.state.index], go = () => { if (!talking) scan.release(); };
+  if (owed && item && !item.quiet) { owed = false; speech.speak(item.speak || item.label, go); } else go();
 }
 setInterval(() => {
   if (!E.isRunning()) return; if (E.snapshot()) $('download-modal').style.display = 'none';
@@ -238,7 +242,7 @@ setInterval(() => {
 
 /* ---- switches ---- */
 const editable = e => e.target instanceof HTMLElement && e.target.matches('input,select');
-for (const [type, f] of [['keydown', e => scan.keyDown(e.code, e.repeat)], ['keyup', e => scan.keyUp(e.code)]]) window.addEventListener(type, e => { if (editable(e) || !['Space', 'Enter', 'NumpadEnter'].includes(e.code)) return; e.preventDefault(); e.stopImmediatePropagation(); touch = false; E.wakeSound(); f(e); help(); }, true);
+for (const [type, f] of [['keydown', e => scan.keyDown(e.code, e.repeat)], ['keyup', e => scan.keyUp(e.code)]]) window.addEventListener(type, e => { if (editable(e) || !['Space', 'Enter', 'NumpadEnter'].includes(e.code)) return; e.preventDefault(); e.stopImmediatePropagation(); touch = false; pressed = Date.now(); E.wakeSound(); f(e); help(); }, true);
 window.addEventListener('pointerdown', e => { E.wakeSound(); if (e.pointerType === 'touch') { touch = true; help(); } }, true);
 window.addEventListener('blur', () => scan.clearKeys()); document.addEventListener('visibilitychange', () => scan.visibility()); window.addEventListener('resize', mark);
 $('canvas').addEventListener('contextmenu', e => e.preventDefault());

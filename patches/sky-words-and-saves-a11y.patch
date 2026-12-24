@@ -28,7 +28,7 @@ index 74df323..2ef38f6 100644
  	uint16 mouseScript(uint32 scrNum, Compact *scriptComp);
  
 diff --git a/engines/sky/mouse.cpp b/engines/sky/mouse.cpp
-index 4d5b0bd..18c0f76 100644
+index 4d5b0bd..dd13698 100644
 --- a/engines/sky/mouse.cpp
 +++ b/engines/sky/mouse.cpp
 @@ -110,6 +110,7 @@ Mouse::Mouse(OSystem *system, Disk *skyDisk, SkyCompact *skyCompact, Screen *sky
@@ -79,17 +79,36 @@ index 4d5b0bd..18c0f76 100644
  void Mouse::exportHotspotsA11y() {
  #ifdef __EMSCRIPTEN__
  	if (!_skyText || !_skyLogic || !_skyCompact)
-@@ -331,7 +365,8 @@ void Mouse::exportHotspotsA11y() {
+@@ -278,6 +312,9 @@ void Mouse::exportHotspotsA11y() {
+ 	static Common::String lastJson;
+ 
+ 	const bool invMode = (_mMode == INVENTORY || _mMode == PRE_INVENTORY || _mMode == INV_TEMP_EXAMINE);
++	// _mMode stays at TEXT_CHOOSER after a conversation in the original editions, so ask the logic instead
++	const bool choosing = (SkyEngine::_systemVars->systemFlags & SF_CHOOSING) != 0;
++	const int mode = choosing ? (int)TEXT_CHOOSER : _mMode == TEXT_CHOOSER ? (int)GAMEPLAY : (int)_mMode;
+ 
+ 	uint32 ids[64];
+ 	uint32 txts[64];
+@@ -331,7 +368,8 @@ void Mouse::exportHotspotsA11y() {
  				if (dup || n >= 64)
  					continue;
  				ids[n] = itemNum;
 -				txts[n] = item->cursorText;
 +				// a line of conversation to choose keeps its text number in getToFlag (Logic::fnChooser)
-+				txts[n] = _mMode == TEXT_CHOOSER ? item->getToFlag : item->cursorText;
++				txts[n] = choosing ? item->getToFlag : item->cursorText;
  				xs[n] = (int)item->xcood + (int)item->mouseRelX - TOP_LEFT_X;
  				ys[n] = (int)item->ycood + (int)item->mouseRelY - TOP_LEFT_Y;
  				ws[n] = item->mouseSizeX;
-@@ -354,30 +389,15 @@ void Mouse::exportHotspotsA11y() {
+@@ -345,7 +383,7 @@ void Mouse::exportHotspotsA11y() {
+ 
+ 	Common::String json;
+ 	json += Common::String::format("{\"screen\":%d,\"mode\":%d,\"linc\":%s,\"touch\":%d,\"items\":[",
+-		(int)Logic::_scriptVariables[SCREEN], (int)_mMode, _isLincInv ? "true" : "false", (int)_touchId);
++		(int)Logic::_scriptVariables[SCREEN], mode, _isLincInv ? "true" : "false", (int)_touchId);
+ 	for (int i = 0; i < n; i++) {
+ 		Common::String name;
+ 		if (txts[i] != 0) {
+@@ -354,30 +392,15 @@ void Mouse::exportHotspotsA11y() {
  				nameCache[key] = _skyText->getTextString(txts[i]);
  			name = nameCache[key];
  		}
