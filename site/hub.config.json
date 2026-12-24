@@ -8,5 +8,5 @@
   "image": "cover.webp",
   "standalone": true,
   "profileSaves": 1,
-  "hubs": { "switch": false, "benny": false }
+  "hubs": { "switch": true, "benny": false }
 }
