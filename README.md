@@ -22,7 +22,7 @@ In this game a left click looks, walks, or uses what is in hand, and a right cli
 | `site/js/engine.mjs` | Starting ScummVM, clicks, and save files |
 | `site/js/setup.js`, `store.js`, `hub.js` | Each player's own saves, and the hub's messages |
 | `site/js/scan-core.js`, `speech.js`, `controls.mjs` | Switch scanning and speech, shared with Scree! |
-| `site/scummvm.js`, `.wasm` | The engine, built with `patches/sky-hotspots-a11y.patch` |
+| `site/scummvm.js`, `.wasm` | The engine, built with both patches |
 | `patches/` | Changes to ScummVM's Sky engine, under its licence |
 
 ## Build and test
