@@ -2,7 +2,7 @@
 // so later visits and new places do not wait for the network. If the browser refuses the space, the game still plays.
 (function () {
   'use strict';
-  const FILE = 'data/games/sky-cd/sky.dsk', SIZE = 72429382, PIECE = 5242880, STORE = 'bass-cd-1', WASM = 11014514, TRIES = 7;
+  const FILE = 'data/games/sky-cd/sky.dsk', SIZE = 72429382, PIECE = 5242880, STORE = 'bass-cd-1', WASM = 11014502, TRIES = 7;
   const real = window.fetch.bind(window), url = new URL(FILE, new URL('./', location.href)).href, going = new Map(), store = 'caches' in window ? caches.open(STORE).catch(() => null) : Promise.resolve(null);
   // waiting: when the engine began waiting for a piece, or 0. first: the first piece has arrived. part: 0 to 1, for the first loading bar.
   const state = window.bassPieces = { waiting: 0, first: false, engine: 0, piece: 0, get part() { return Math.min(1, .4 * this.engine + .6 * this.piece); }, failed: false, keepAll };
