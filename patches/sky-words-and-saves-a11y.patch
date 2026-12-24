@@ -28,7 +28,7 @@ index 74df323..2ef38f6 100644
  	uint16 mouseScript(uint32 scrNum, Compact *scriptComp);
  
 diff --git a/engines/sky/mouse.cpp b/engines/sky/mouse.cpp
-index 4d5b0bd..dd13698 100644
+index 4d5b0bd..0e20790 100644
 --- a/engines/sky/mouse.cpp
 +++ b/engines/sky/mouse.cpp
 @@ -110,6 +110,7 @@ Mouse::Mouse(OSystem *system, Disk *skyDisk, SkyCompact *skyCompact, Screen *sky
@@ -108,7 +108,7 @@ index 4d5b0bd..dd13698 100644
  	for (int i = 0; i < n; i++) {
  		Common::String name;
  		if (txts[i] != 0) {
-@@ -354,30 +392,15 @@ void Mouse::exportHotspotsA11y() {
+@@ -354,30 +392,13 @@ void Mouse::exportHotspotsA11y() {
  				nameCache[key] = _skyText->getTextString(txts[i]);
  			name = nameCache[key];
  		}
@@ -130,11 +130,12 @@ index 4d5b0bd..dd13698 100644
 -				esc += (char)c;
 -			}
 -		}
+-		int qx = (xs[i] / 4) * 4;
+-		int qy = (ys[i] / 4) * 4;
 +		Common::String esc = escapeA11y(name);
- 		int qx = (xs[i] / 4) * 4;
- 		int qy = (ys[i] / 4) * 4;
  		json += Common::String::format("%s{\"id\":%u,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"name\":\"%s\"}",
- 			i ? "," : "", ids[i], qx, qy, ws[i], hs[i], esc.c_str());
+-			i ? "," : "", ids[i], qx, qy, ws[i], hs[i], esc.c_str());
++			i ? "," : "", ids[i], xs[i], ys[i], ws[i], hs[i], esc.c_str());
  	}
 -	json += "]}";
 +	json += Common::String::format("],\"talking\":%s,\"saidCount\":%u,\"said\":\"", _skyLogic->isSpeakingA11y() ? "true" : "false", _saidCountA11y);

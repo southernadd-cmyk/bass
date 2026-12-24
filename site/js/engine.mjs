@@ -55,6 +55,14 @@ export async function point(x, y) {
 export const LOOK = 0, ACT = 2;
 export async function click(x, y, button) { await point(x, y); for (const d of [1, 0]) { at = { x: x + d, y }; pointer('pointermove'); await wait(60); } pointer('pointerdown', button); await wait(140); pointer('pointerup', button); }
 export const middle = it => ({ x: Math.min(316, Math.max(4, it.x + it.w / 2)), y: Math.min(196, Math.max(2, it.y + it.h / 2)) });
+// Where to click so that the game counts it as this thing: it takes the first one in its list that covers the pointer, edges included.
+const covers = (i, x, y) => x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h;
+export const isClear = (s, item, x, y) => s.items.find(i => covers(i, x, y))?.id === item.id;
+export function aim(item, s = snapshot()) {
+  const l = Math.max(0, item.x), r = Math.min(319, item.x + item.w), t = Math.max(Math.min(4, item.y + item.h), item.y), b = Math.min(199, item.y + item.h), c = { x: Math.round((l + r) / 2), y: Math.round((t + b) / 2) };
+  const steps = [.5, .35, .65, .2, .8, .05, .95], spots = steps.flatMap(v => steps.map(h => ({ x: Math.round(l + (r - l) * h), y: Math.round(t + (b - t) * v) })));
+  return s && [c, ...spots].find(p => isClear(s, item, p.x, p.y)) || c;
+}
 export function key(k, code, keyCode) {
   for (const type of ['keydown', 'keyup']) { const e = new KeyboardEvent(type, { key: k, code, bubbles: true, cancelable: true }); for (const n of ['keyCode', 'which']) Object.defineProperty(e, n, { value: keyCode }); canvas.dispatchEvent(e); }
 }

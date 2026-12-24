@@ -69,12 +69,12 @@ const isLoading = () => !started || !!pieces.waiting && Date.now() - pieces.wait
 const kind = () => { const s = E.snapshot(); return isLoading() ? 'loading' : !s || !s.items.length ? 'busy' : isDead(s) ? 'dead' : s.mode === 5 ? 'talk' : 'play'; };
 
 // Runs something in the game. The highlight waits, so that it does not talk over what happens.
-async function doing(text, f, { rest = 1600 } = {}) {
-  busyUntil = Infinity; speech.cancel(); open({ name: 'doing', title: text, quiet: true, items: () => [] });
+async function doing(text, f, { rest = 1600, now = '' } = {}) {
+  busyUntil = Infinity; speech.cancel(); open({ name: 'doing', title: text, text: now, quiet: true, items: () => [] });
   try { await f(); } catch (e) { console.warn(e); }
   busyUntil = Date.now() + rest;
 }
-const clickOn = async (id, button) => { const i = find(id); if (i) { const c = E.middle(i); await E.click(c.x, c.y, button); } };
+const clickOn = async (id, button) => { const i = find(id); if (i) { const c = E.aim(i); await E.click(c.x, c.y, button); } };
 
 const back = (to, keepId) => ({ id: 'back', label: 'Back', tail: true, activate: () => to(keepId) });
 const root = keepId => open({
@@ -88,8 +88,8 @@ const root = keepId => open({
 function thing(i) {
   const rect = rectOf(i.id), here = () => thing(i);
   open({ name: 'thing', title: i.label, items: () => [
-    { id: 'act', label: isWay(i.name) ? 'Go or open' : 'Use, take or talk', rect, activate: () => doing(i.label, () => clickOn(i.id, E.ACT)) },
-    { id: 'look', label: 'Look at it', rect, activate: () => doing(i.label, () => clickOn(i.id, E.LOOK)) },
+    { id: 'act', label: isWay(i.name) ? 'Go or open' : 'Use, take or talk', rect, activate: () => doing(i.label, () => clickOn(i.id, E.ACT), { now: isWay(i.name) ? 'Foster is going there.' : 'Foster is trying it.' }) },
+    { id: 'look', label: 'Look at it', rect, activate: () => doing(i.label, () => clickOn(i.id, E.LOOK), { now: 'Foster is taking a look.' }) },
     { id: 'with', label: 'Use something I carry on it', rect, activate: () => carry({ on: i, from: here }) },
     back(root, `t${i.id}`),
   ] });
@@ -100,14 +100,14 @@ async function carry({ on = null, from = root } = {}) {
   if (!E.stripOpen(E.snapshot())) { busyUntil = 0; return root(); }
   const list = () => named(E.carried(E.snapshot())), use = (item, target) => doing(`${item.label} on ${target.label}`, async () => {
     await clickOn(item.id, E.ACT); await new Promise(r => setTimeout(r, 500)); await clickOn(target.id, E.LOOK);
-  });
+  }, { now: 'Foster is trying it.' });
   const targets = item => open({ name: 'on', title: `Use ${item.label} on`, items: () => [
     ...list().filter(i => i.id !== item.id).map(i => ({ id: `c${i.id}`, label: i.label, note: 'I carry this', rect: rectOf(i.id), activate: () => use(item, i) })),
     ...things().map(i => ({ id: `t${i.id}`, label: i.label, rect: rectOf(i.id), activate: () => use(item, i) })), back(() => show()),
   ] });
   const one = item => open({ name: 'item', title: item.label, items: () => [
     { id: 'use', label: 'Use it on something', rect: rectOf(item.id), activate: () => targets(item) },
-    { id: 'look', label: 'Look at it', rect: rectOf(item.id), activate: () => doing(item.label, () => clickOn(item.id, E.LOOK), { rest: 2500 }) }, back(() => show(`c${item.id}`)),
+    { id: 'look', label: 'Look at it', rect: rectOf(item.id), activate: () => doing(item.label, () => clickOn(item.id, E.LOOK), { rest: 2500, now: 'Foster is taking a look.' }) }, back(() => show(`c${item.id}`)),
   ] });
   const show = keepId => open({ name: 'carry', title: on ? `Use what on ${on.label}?` : 'Things I carry', items: () => [
     ...list().map(i => ({ id: `c${i.id}`, label: i.label, rect: rectOf(i.id), activate: () => on ? use(i, on) : one(i) })),
@@ -116,8 +116,9 @@ async function carry({ on = null, from = root } = {}) {
   ] }, { keepId: keepId || null });
   show();
 }
+const walkable = (i, x) => { const s = E.snapshot(), at = n => i.y + i.h * n; return at([.5, .65, .35, .8, .2].find(n => E.isClear(s, i, x, at(n))) ?? .5); }; // not behind something else
 function walk() {
-  const f = floors(), spots = f.flatMap(i => [.12, .5, .88].map((n, k) => ({ x: i.x + i.w * n, y: i.y + i.h / 2, label: `Walk ${['left', 'middle', 'right'][k]}${f.length > 1 ? `, ${third((i.y + i.h / 2) / 200, ['top', 'halfway down', 'bottom'])}` : ''}`, id: `w${i.id}-${k}` })));
+  const f = floors(), spots = f.flatMap(i => [.12, .5, .88].map((n, k) => ({ x: i.x + i.w * n, y: walkable(i, i.x + i.w * n), label: `Walk ${['left', 'middle', 'right'][k]}${f.length > 1 ? `, ${third((i.y + i.h / 2) / 200, ['top', 'halfway down', 'bottom'])}` : ''}`, id: `w${i.id}-${k}` })));
   open({ name: 'walk', title: 'Walk or point', items: () => [
     ...spots.map(s => ({ id: s.id, label: s.label, rect: () => ({ x: s.x - 9, y: s.y - 9, w: 18, h: 18 }), activate: () => doing(s.label, () => E.click(s.x, s.y, E.LOOK), { rest: 600 }) })),
     { id: 'grid', label: 'Point anywhere', tail: true, activate: rows }, back(root, 'walk'),
