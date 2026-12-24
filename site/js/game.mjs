@@ -1,5 +1,6 @@
 // Beneath a Steel Sky for one or two switches: the choices beside the picture.
 import * as E from './engine.mjs';
+import { aim, BUTTONS, walkSpots } from './aim.mjs';
 import { helpLine, lessonLine, modeNote, switchNames } from './controls.mjs';
 const $ = id => document.getElementById(id), store = window.bassStore;
 const saved = store.read('prefs') || {}, prefs = { music: 160, largeText: false, highContrast: false, highlight: 'yellow', ...saved.game };
@@ -33,8 +34,11 @@ function mark() { // the highlight on the picture itself
 const PAGE = 7;
 // v: { name, title, text, items(), quiet, say, live }. Long lists are shown a page at a time.
 function open(v, { keepId = null, page = 0, say = v.say ?? null } = {}) { view = v; v.page = page; draw(); scan.open(v.shown, { keepId, say: v.quiet ? null : say }); }
+// What a list was made from. It is noted when the list is drawn, so any later change is seen, however soon it comes.
+const picture = (k = kind()) => `${k}|${k === 'play' ? things().map(i => i.id + i.label).join() : k === 'talk' ? E.scene(E.snapshot()).map(i => i.id + i.name).join() : ''}`;
 function refresh() { draw(); scan.update(view.shown); }
 function draw() {
+  if (view.live) view.sig = picture();
   const all = view.items(), tail = all.filter(i => i.tail), list = all.filter(i => !i.tail), room = PAGE - tail.length;
   const pages = list.length <= room ? 1 : Math.ceil(list.length / (room - 1)); view.page = Math.min(view.page, pages - 1);
   view.shown = pages === 1 ? all : [...list.slice(view.page * (room - 1), (view.page + 1) * (room - 1)), { id: 'more', label: 'More', activate: () => { view.page = (view.page + 1) % pages; draw(); scan.open(view.shown, { say: `Page ${view.page + 1} of ${pages}` }); } }, ...tail];
@@ -56,8 +60,13 @@ function named(items) {
   const used = {};
   return items.map(i => { const n = i.name.trim(), c = E.middle(i); let label = count[n] > 1 ? `${n}, ${third(c.x / 320, ['left', 'middle', 'right'])}` : n; used[label] = (used[label] || 0) + 1; if (used[label] > 1) label += ` ${used[label]}`; return { ...i, label }; });
 }
-const things = () => named(E.scene(E.snapshot()).filter(i => i.name.trim()));
-const floors = () => E.scene(E.snapshot()).filter(i => !i.name.trim() && i.w >= 40);
+// Only what can be clicked: not things outside the picture, or behind a closed door. Someone walking past hides a thing for a moment, so wait before dropping it.
+const lastClear = new Map(); let clearIn = null;
+const things = () => {
+  const s = E.snapshot(); if (!s) return []; if (clearIn !== s.screen) { clearIn = s.screen; lastClear.clear(); }
+  const now = Date.now(), all = E.scene(s).map(i => BUTTONS[i.id] ? { ...i, name: BUTTONS[i.id], button: true } : i).filter(i => i.name.trim());
+  return named(all.filter(i => { if (aim(s.items, i)) lastClear.set(i.id, now); return now - (lastClear.get(i.id) ?? 0) < 2000; }));
+};
 const find = id => E.snapshot()?.items.find(i => i.id === id);
 const rectOf = id => () => { const i = find(id); return i && i.y > -4 ? i : null; };
 const isWay = n => /^(exit|door|stairs|lift|elevator|walkway|ladder)\b/i.test(n);
@@ -69,22 +78,27 @@ const isLoading = () => !started || !!pieces.waiting && Date.now() - pieces.wait
 const kind = () => { const s = E.snapshot(); return isLoading() ? 'loading' : !s || !s.items.length ? 'busy' : isDead(s) ? 'dead' : s.mode === 5 ? 'talk' : 'play'; };
 
 // Runs something in the game. The highlight waits, so that it does not talk over what happens.
+let missed = false, keep = null; // keep: where the highlight returns to, after a button is pressed
 async function doing(text, f, { rest = 1600, now = '' } = {}) {
   busyUntil = Infinity; speech.cancel(); open({ name: 'doing', title: text, text: now, quiet: true, items: () => [] });
-  try { await f(); } catch (e) { console.warn(e); }
+  missed = false; try { await f(); } catch (e) { console.warn(e); }
+  if (missed) { busyUntil = 0; return note('Not there now', 'It has moved or is hidden. Try again.', resume); }
   busyUntil = Date.now() + rest;
 }
-const clickOn = async (id, button) => { const i = find(id); if (i) { const c = E.aim(i); await E.click(c.x, c.y, button); } };
+const clickOn = async (id, button) => { if (await E.clickThing(id, button)) return true; missed = true; return false; };
 
+const isKeypad = () => E.snapshot()?.screen === 101; // nothing to do there but press the numbers
 const back = (to, keepId) => ({ id: 'back', label: 'Back', tail: true, activate: () => to(keepId) });
-const root = keepId => open({
-  name: 'play', live: true, title: 'What now?', items: () => [
-    ...things().map(i => ({ id: `t${i.id}`, label: i.label, rect: rectOf(i.id), activate: () => thing(i) })),
+const root = (keepId, page = 0) => open({
+  name: 'play', live: true, title: 'What now?', items: () => isKeypad() ? [...things().sort((a, b) => (a.id === 122) - (b.id === 122) || a.id - b.id).map(i => ({ id: `t${i.id}`, label: i.label, rect: rectOf(i.id), activate: () => i.button ? press(i) : thing(i) })),
+    { id: 'menu', label: 'Menu', tail: true, activate: () => menu() }] : [
+    ...things().map(i => ({ id: `t${i.id}`, label: i.label, rect: rectOf(i.id), activate: () => i.button ? press(i) : thing(i) })),
     { id: 'carry', label: 'Things I carry', tail: true, activate: () => carry() },
     { id: 'walk', label: 'Walk or point', tail: true, activate: () => walk() },
     { id: 'menu', label: 'Menu', tail: true, activate: () => menu() },
   ],
-}, { keepId: typeof keepId === 'string' ? keepId : null });
+}, { keepId: typeof keepId === 'string' ? keepId : null, page });
+const press = i => { keep = { id: `t${i.id}`, page: view.page }; doing(i.label, () => clickOn(i.id, E.LOOK), { rest: 200, now: 'Pressed.' }); };
 function thing(i) {
   const rect = rectOf(i.id), here = () => thing(i);
   open({ name: 'thing', title: i.label, items: () => [
@@ -99,7 +113,7 @@ async function carry({ on = null, from = root } = {}) {
   const leave = async () => { await doing('Back', E.closeStrip, { rest: 0 }); from('carry'); };
   if (!E.stripOpen(E.snapshot())) { busyUntil = 0; return root(); }
   const list = () => named(E.carried(E.snapshot())), use = (item, target) => doing(`${item.label} on ${target.label}`, async () => {
-    await clickOn(item.id, E.ACT); await new Promise(r => setTimeout(r, 500)); await clickOn(target.id, E.LOOK);
+    if (!await clickOn(item.id, E.ACT)) return; await new Promise(r => setTimeout(r, 500)); await clickOn(target.id, E.LOOK);
   }, { now: 'Foster is trying it.' });
   const targets = item => open({ name: 'on', title: `Use ${item.label} on`, items: () => [
     ...list().filter(i => i.id !== item.id).map(i => ({ id: `c${i.id}`, label: i.label, note: 'I carry this', rect: rectOf(i.id), activate: () => use(item, i) })),
@@ -116,18 +130,17 @@ async function carry({ on = null, from = root } = {}) {
   ] }, { keepId: keepId || null });
   show();
 }
-const walkable = (i, x) => { const s = E.snapshot(), at = n => i.y + i.h * n; return at([.5, .65, .35, .8, .2].find(n => E.isClear(s, i, x, at(n))) ?? .5); }; // not behind something else
 function walk() {
-  const f = floors(), spots = f.flatMap(i => [.12, .5, .88].map((n, k) => ({ x: i.x + i.w * n, y: walkable(i, i.x + i.w * n), label: `Walk ${['left', 'middle', 'right'][k]}${f.length > 1 ? `, ${third((i.y + i.h / 2) / 200, ['top', 'halfway down', 'bottom'])}` : ''}`, id: `w${i.id}-${k}` })));
+  const spots = walkSpots(E.snapshot()?.items ?? []);
   open({ name: 'walk', title: 'Walk or point', items: () => [
     ...spots.map(s => ({ id: s.id, label: s.label, rect: () => ({ x: s.x - 9, y: s.y - 9, w: 18, h: 18 }), activate: () => doing(s.label, () => E.click(s.x, s.y, E.LOOK), { rest: 600 }) })),
     { id: 'grid', label: 'Point anywhere', tail: true, activate: rows }, back(root, 'walk'),
   ] });
 }
 // Pointing: a row, a square in it, then what to do there. "Closer" splits the square again.
-function rows() { open({ name: 'grid', title: 'Which row?', items: () => [...Array(6)].map((_, r) => ({ id: `r${r}`, label: `Row ${r + 1}`, rect: () => ({ x: 0, y: r * 32, w: 320, h: 32 }), activate: () => squares({ x: 0, y: r * 32, w: 320, h: 32 }) })).concat(back(walk)) }); }
+function rows() { open({ name: 'grid', title: 'Which row?', items: () => [...Array(6)].map((_, r) => ({ id: `r${r}`, label: `Row ${r + 1}`, rect: () => ({ x: 0, y: r * 200 / 6, w: 320, h: 200 / 6 }), activate: () => squares({ x: 0, y: r * 200 / 6, w: 320, h: 200 / 6 }) })).concat(back(walk)) }); }
 function squares(row) {
-  const pick = half => open({ name: 'grid', title: 'Which square?', items: () => [...Array(5)].map((_, c) => { const q = { x: half * 160 + c * 32, y: row.y, w: 32, h: 32 }; return { id: `q${half}${c}`, label: `Square ${half * 5 + c + 1}`, rect: () => q, activate: () => spot(q, () => pick(half)) }; }).concat(
+  const pick = half => open({ name: 'grid', title: 'Which square?', items: () => [...Array(5)].map((_, c) => { const q = { x: half * 160 + c * 32, y: row.y, w: 32, h: row.h }; return { id: `q${half}${c}`, label: `Square ${half * 5 + c + 1}`, rect: () => q, activate: () => spot(q, () => pick(half)) }; }).concat(
     { id: 'half', label: half ? 'Left half' : 'Right half', activate: () => pick(1 - half) }, back(rows)) }); pick(0);
 }
 function spot(q, from) {
@@ -183,7 +196,7 @@ const sure = (title, yes, no) => open({ name: 'sure', title, say: title, items: 
 const note = (title, text, next) => open({ name: 'note', title, text, say: `${title}. ${text}`, items: () => [{ id: 'ok', label: 'Carry on', activate: () => next() }] });
 const exitItem = () => hub.embedded ? [{ id: 'exit', label: 'Exit game', tail: true, activate: () => leaveGame() }] : [];
 const leaveGame = () => sure('Exit the game?', () => doing('Saving and closing', async () => { if (kind() === 'play') await E.nextAutosave(E.AUTOSAVE_SECONDS * 1000 + 2000); if (E.isRunning()) await E.flush().catch(() => {}); hub.exit(); }, { rest: 1e6 }), () => menu());
-const resume = () => { busyUntil = 0; ({ play: root, talk, dead, busy, loading })[kind()](); };
+const resume = () => { busyUntil = 0; const k = keep; keep = null; if (k && kind() === 'play') return root(k.id, k.page); ({ play: root, talk, dead, busy, loading })[kind()](); };
 const menu = keepId => open({ name: 'menu', title: 'Menu', items: () => [
   { id: 'resume', label: 'Back to the game', activate: resume }, ...(store.canSave ? [{ id: 'save', label: 'Save', activate: saveNow }] : []),
   { id: 'goback', label: 'Go back', note: 'To an earlier moment', activate: () => open({ name: 'goback', title: 'Go back to when?', items: () => [...goBackItems(13), back(menu, 'goback')] }) },
@@ -242,14 +255,13 @@ setInterval(() => {
   if (store.canSave) try { keepMoments(); } catch (e) { console.warn(e); }
   mark();
   listen();
-  const k = kind(), sig = `${k}|${k === 'play' ? things().map(i => i.id + i.label).join() : k === 'talk' ? E.scene(E.snapshot()).map(i => i.id + i.name).join() : ''}`;
+  const k = kind(), sig = picture(k);
   if (sig !== was) { was = sig; since = Date.now(); }
   if (Date.now() < busyUntil || Date.now() - since < (k === 'busy' ? 700 : 350)) return;
   const free = view.live || view.name === 'doing' || view.name === 'loading';
   // Another scene, a conversation or a death interrupts whatever list is open, except the menus.
   if (free ? view.name !== k : k !== 'play' && ['thing', 'walk', 'grid', 'carry', 'item', 'on'].includes(view.name)) return resume();
-  if (view.live && view.sig !== undefined && view.sig !== sig) { if (k === 'talk') talk(); else refresh(); }
-  view.sig = sig;
+  if (view.live && view.sig !== sig) { if (k === 'talk') talk(); else refresh(); }
 }, 200);
 
 /* ---- switches ---- */

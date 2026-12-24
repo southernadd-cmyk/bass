@@ -1,4 +1,5 @@
 // Everything that touches ScummVM: starting it, what is on screen, clicks, and save files.
+import { aim } from './aim.mjs';
 const canvas = document.getElementById('canvas'), wait = ms => new Promise(r => setTimeout(r, ms));
 const HOME = '/home/web_user', SAVES = `${HOME}/saves`, AUTO = `${SAVES}/SKY-VM.000`, KEPT = `${HOME}/kept`;
 export const AUTOSAVE_SECONDS = 8;
@@ -54,15 +55,12 @@ export async function point(x, y) {
 // In this game a left click looks, walks, or uses what is in hand; a right click acts: take, open, talk, pick up.
 export const LOOK = 0, ACT = 2;
 export async function click(x, y, button) { await point(x, y); for (const d of [1, 0]) { at = { x: x + d, y }; pointer('pointermove'); await wait(60); } pointer('pointerdown', button); await wait(140); pointer('pointerup', button); }
-export const middle = it => ({ x: Math.min(316, Math.max(4, it.x + it.w / 2)), y: Math.min(196, Math.max(2, it.y + it.h / 2)) });
-// Where to click so that the game counts it as this thing: it takes the first one in its list that covers the pointer, edges included.
-const covers = (i, x, y) => x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h;
-export const isClear = (s, item, x, y) => s.items.find(i => covers(i, x, y))?.id === item.id;
-export function aim(item, s = snapshot()) {
-  const l = Math.max(0, item.x), r = Math.min(319, item.x + item.w), t = Math.max(Math.min(4, item.y + item.h), item.y), b = Math.min(199, item.y + item.h), c = { x: Math.round((l + r) / 2), y: Math.round((t + b) / 2) };
-  const steps = [.5, .35, .65, .2, .8, .05, .95], spots = steps.flatMap(v => steps.map(h => ({ x: Math.round(l + (r - l) * h), y: Math.round(t + (b - t) * v) })));
-  return s && [c, ...spots].find(p => isClear(s, item, p.x, p.y)) || c;
+// Clicks a thing wherever it is now: people walk, so it is looked for again once the pointer is there. False if it has gone or is hidden.
+export async function clickThing(id, button) {
+  const where = () => { const s = snapshot(), i = s?.items.find(x => x.id === id); return i ? aim(s.items, i) : null; };
+  const first = where(); if (!first) return false; await point(first.x, first.y); const p = where(); if (!p) return false; await click(p.x, p.y, button); return true;
 }
+export const middle = it => ({ x: Math.min(316, Math.max(4, it.x + it.w / 2)), y: Math.min(196, Math.max(2, it.y + it.h / 2)) });
 export function key(k, code, keyCode) {
   for (const type of ['keydown', 'keyup']) { const e = new KeyboardEvent(type, { key: k, code, bubbles: true, cancelable: true }); for (const n of ['keyCode', 'which']) Object.defineProperty(e, n, { value: keyCode }); canvas.dispatchEvent(e); }
 }
@@ -81,7 +79,7 @@ export async function openStrip() {
   await wait(250); return stripOpen(snapshot());
 }
 export const closeStrip = async () => { if (stripOpen(snapshot())) { await point(160, 110); await wait(500); } };
-export async function turnStrip(back) { await click(back ? 14 : 302, 12, LOOK); await wait(500); }
+export async function turnStrip(back) { await clickThing(back ? LEFT : RIGHT, LOOK); await wait(500); }
 
 /* ---- saves: copies of the engine's automatic save, kept beside it ---- */
 const stat = f => { try { return FS.stat(f); } catch { return null; } };
