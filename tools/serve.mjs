@@ -13,5 +13,9 @@ http.createServer((q, r) => {
   if (p === '/switch/catalogue-index.json') return json([{ id: 'bass', path: '/bass/' }]);
   const [dir, rest] = p.startsWith('/bass/data/games/sky-cd/') ? [cd, path.basename(p)] : p.startsWith('/bass/') ? [site, p.slice(6)] : hub && p.startsWith('/switch/') ? [hub, p.slice(8)] : [];
   const f = dir && path.join(dir, rest || 'index.html'); if (!f || !f.startsWith(dir + path.sep)) { r.writeHead(404); return r.end(); }
-  fs.readFile(f, (e, b) => e ? (r.writeHead(404), r.end()) : send(types[path.extname(f)], b));
+  fs.readFile(f, (e, b) => {
+    if (e) { r.writeHead(404); return r.end(); }
+    const m = /^bytes=(\d+)-(\d+)$/.exec(q.headers.range || ''); if (!m) return send(types[path.extname(f)], b);
+    const part = b.subarray(+m[1], +m[2] + 1); r.writeHead(206, { 'content-type': 'application/octet-stream', 'content-length': part.length, 'content-range': `bytes ${m[1]}-${+m[1] + part.length - 1}/${b.length}`, 'cache-control': 'no-store' }); r.end(part);
+  });
 }).listen(port, '127.0.0.1', () => console.log(`http://127.0.0.1:${port}/bass/`));

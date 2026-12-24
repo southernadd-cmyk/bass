@@ -62,7 +62,11 @@ const find = id => E.snapshot()?.items.find(i => i.id === id);
 const rectOf = id => () => { const i = find(id); return i && i.y > -4 ? i : null; };
 const isWay = n => /^(exit|door|stairs|lift|elevator|walkway|ladder)\b/i.test(n);
 const isDead = s => !!s && s.items.some(i => i.name === 'Restore game') && s.items.some(i => i.name === 'Restart');
-const kind = () => { const s = E.snapshot(); return !s || !s.items.length ? 'busy' : isDead(s) ? 'dead' : s.mode === 5 ? 'talk' : 'play'; };
+// The engine stops while it waits for part of the game to download: say so, rather than offer choices that cannot work.
+const pieces = window.bassPieces;
+let started = false; // the picture has begun
+const isLoading = () => !started || !!pieces.waiting && Date.now() - pieces.waiting > 900;
+const kind = () => { const s = E.snapshot(); return isLoading() ? 'loading' : !s || !s.items.length ? 'busy' : isDead(s) ? 'dead' : s.mode === 5 ? 'talk' : 'play'; };
 
 // Runs something in the game. The highlight waits, so that it does not talk over what happens.
 async function doing(text, f, { rest = 1600 } = {}) {
@@ -140,6 +144,13 @@ function talk() {
 }
 const busy = () => open({ name: 'busy', live: true, title: 'Watch and listen', quiet: true, items: () => [
   { id: 'line', label: 'Skip this line', activate: E.skipLine }, { id: 'scene', label: 'Skip this scene', note: 'Works in the opening film', activate: E.skipScene }, { id: 'menu', label: 'Menu', activate: () => menu() } ] });
+const LOADING = 'The first time takes longest: it is a big game.';
+const loading = () => open({ name: 'loading', live: true, title: 'Loading', text: started ? 'Fetching the next part of the game.' : LOADING, say: started ? 'Loading the next part.' : `Loading. ${LOADING}`, items: () => hub.embedded ? [{ id: 'exit', label: 'Exit game', quiet: true, activate: () => started ? leaveGame() : sure('Exit the game?', () => hub.exit(), resume) }] : [] });
+const failed = m => { busyUntil = Infinity; open({ name: 'fail', title: m, text: 'Your last save is safe.', say: m, items: () => [{ id: 'retry', label: 'Try again', activate: () => restart(slots.started) }, ...exitItem()] }); };
+function bar() {
+  const on = view.name === 'loading' && !started; $('bar').hidden = !on; if (on) $('bar').firstElementChild.style.width = `${Math.round(pieces.part * 100)}%`;
+  if (view.name === 'loading' && pieces.waiting && Date.now() - pieces.waiting > 30000) $('text').textContent = 'Still loading. The connection is slow.';
+}
 const dead = () => open({ name: 'dead', live: true, title: 'That went badly', text: 'Go back and try something else.', say: 'That went badly. Go back and try something else.', items: () => [
   ...goBackItems(4), { id: 'again', label: 'Start the game again', tail: true, activate: () => sure('Start again?', () => restart(false), dead) }, ...exitItem() ] });
 
@@ -171,7 +182,7 @@ const sure = (title, yes, no) => open({ name: 'sure', title, say: title, items: 
 const note = (title, text, next) => open({ name: 'note', title, text, say: `${title}. ${text}`, items: () => [{ id: 'ok', label: 'Carry on', activate: () => next() }] });
 const exitItem = () => hub.embedded ? [{ id: 'exit', label: 'Exit game', tail: true, activate: () => leaveGame() }] : [];
 const leaveGame = () => sure('Exit the game?', () => doing('Saving and closing', async () => { if (kind() === 'play') await E.nextAutosave(E.AUTOSAVE_SECONDS * 1000 + 2000); if (E.isRunning()) await E.flush().catch(() => {}); hub.exit(); }, { rest: 1e6 }), () => menu());
-const resume = () => { busyUntil = 0; ({ play: root, talk, dead, busy })[kind()](); };
+const resume = () => { busyUntil = 0; ({ play: root, talk, dead, busy, loading })[kind()](); };
 const menu = keepId => open({ name: 'menu', title: 'Menu', items: () => [
   { id: 'resume', label: 'Back to the game', activate: resume }, ...(store.canSave ? [{ id: 'save', label: 'Save', activate: saveNow }] : []),
   { id: 'goback', label: 'Go back', note: 'To an earlier moment', activate: () => open({ name: 'goback', title: 'Go back to when?', items: () => [...goBackItems(13), back(menu, 'goback')] }) },
@@ -209,9 +220,9 @@ function settings(next) {
 }
 function begin(load) {
   $('game').dataset.view = 'play'; if (!load) { slots.list = slots.list.filter(s => s.own); slots.list.push({ id: 'before', at: Date.now(), place: null, own: true }); saveSlots(); }
-  busyUntil = Infinity; open({ name: 'loading', title: 'Loading', text: 'The first time takes longest: it is a big game.', say: 'Loading. The first time takes longest.', items: () => [] });
-  E.start({ load: load && store.canSave, music: prefs.music, onStatus: () => {}, onFail: m => { busyUntil = Infinity; open({ name: 'fail', title: m, text: 'Your last save is safe.', say: m, items: () => [{ id: 'retry', label: 'Try again', activate: () => restart(slots.started) }, ...exitItem()] }); } });
-  const ready = setInterval(() => { if (E.snapshot() || E.pictureShowing()) { clearInterval(ready); $('download-modal').style.display = 'none'; busyUntil = 0; } }, 200);
+  busyUntil = Infinity; started = false; loading();
+  E.start({ load: load && store.canSave, music: prefs.music, onStatus: () => {}, onFail: failed });
+  const ready = setInterval(() => { bar(); if (E.snapshot() || pieces.first && !pieces.waiting && E.pictureShowing()) { clearInterval(ready); started = true; bar(); busyUntil = 0; } }, 200);
 }
 
 /* ---- following the game ---- */
@@ -225,7 +236,7 @@ function listen() {
   if (owed && item && !item.quiet) { owed = false; speech.speak(item.speak || item.label, go); } else go();
 }
 setInterval(() => {
-  if (!E.isRunning()) return; if (E.snapshot()) $('download-modal').style.display = 'none';
+  if (!E.isRunning() || view.name === 'fail') return; if (pieces.failed) return failed('The game could not be downloaded.'); bar(); if (started) pieces.keepAll();
   if (store.canSave && Date.now() - asked > E.AUTOSAVE_SECONDS * 1000) { asked = Date.now(); E.askForSave(); }
   if (store.canSave) try { keepMoments(); } catch (e) { console.warn(e); }
   mark();

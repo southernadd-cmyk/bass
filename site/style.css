@@ -15,6 +15,7 @@ h1{font-size:1.45rem;line-height:1.15;margin:0;color:var(--rust)}
 #text:empty{display:none}
 #said{margin:0;font-size:1.2rem;font-weight:bold}
 #credits{position:absolute;right:12px;bottom:10px;color:var(--muted);font-size:.8rem}[data-view=play] #credits{display:none}
+#bar{height:22px;border:2px solid var(--edge);border-radius:8px;overflow:hidden;background:var(--panel)}#bar i{display:block;height:100%;width:0;background:var(--rust)}
 #menu{display:flex;flex-direction:column;gap:7px;flex:1 1 auto;min-height:0}
 #menu button{flex:0 1 74px;min-height:42px;width:100%;padding:5px 14px;text-align:left;font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--edge);border-radius:8px;cursor:pointer;overflow:hidden}
 #menu button b{display:block}
@@ -23,7 +24,7 @@ h1{font-size:1.45rem;line-height:1.15;margin:0;color:var(--rust)}
 #menu button.sel{outline:5px solid var(--mark);outline-offset:-2px;border-color:#000;background:#33464f}
 #menu button:focus-visible{outline:5px solid var(--mark)}
 #help{margin:0;color:var(--muted);font-size:.9rem}
-#download-modal{position:absolute;left:12%;right:12%;bottom:8%;padding:12px 18px;background:#101619;border:2px solid var(--edge);border-radius:8px;display:none}
+#download-modal{position:absolute;left:12%;right:12%;bottom:8%;padding:12px 18px;background:#101619;border:2px solid var(--edge);border-radius:8px;display:none!important}
 #download-modal p{margin:0 0 6px;font-size:1rem}#download-modal-speed-text{display:none}
 #download-modal-progress{height:12px;background:#33454d;margin-bottom:8px}#download-modal-progress-fill{height:100%;width:0;background:var(--rust)}
 body.large{font-size:22px}

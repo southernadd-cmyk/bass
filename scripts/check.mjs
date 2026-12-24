@@ -9,4 +9,5 @@ for (const f of ['data/sky.cpt', 'data/games/sky-cd/readme.txt', 'COPYING.txt', 
 assert.equal(read('data/games/sky-cd/sky.dsk').length, 72429382);
 const m = JSON.parse(read('hub.config.json')); assert.equal(m.id, 'bass'); assert.equal(m.profileSaves, 1); assert(m.description.length <= 200); assert.equal(m.hubs.benny, false);
 const page = String(read('index.html')); for (const [, f] of page.matchAll(/(?:src|href)="([^":#]+)"/g)) assert(fs.existsSync(path.join(out, f)), `${f} is missing`);
+assert.equal(Number(/SIZE = (\d+)/.exec(read('js/pieces.js'))[1]), read('data/games/sky-cd/sky.dsk').length); assert.equal(Number(/WASM = (\d+)/.exec(read('js/pieces.js'))[1]), read('scummvm.wasm').length);
 console.log('PASS: engine, scripts, file indexes, CD files, licences and hub description.');
