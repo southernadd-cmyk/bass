@@ -1,6 +1,7 @@
 // Beneath a Steel Sky for one or two switches: the choices beside the picture.
 import * as E from './engine.mjs';
 import { aim, BUTTONS, walkSpots } from './aim.mjs';
+import { watch } from './awards.mjs';
 import { helpLine, lessonLine, modeNote, switchNames } from './controls.mjs';
 const $ = id => document.getElementById(id), store = window.bassStore;
 const saved = store.read('prefs') || {}, prefs = { music: 160, largeText: false, highContrast: false, highlight: 'yellow', lettering: 'game', ...saved.game };
@@ -8,6 +9,7 @@ const scanPrefs = { ...ScanCore.defaultPrefs(), ...saved.scan }, voice = { enabl
 const COLOURS = { yellow: '#ffd84d', cyan: '#5fe9ff', white: '#ffffff', pink: '#ff9ad5' };
 const slots = { started: false, list: [], ...store.read('slots') }; // list: {id, at, place, own}
 const savePrefs = () => store.write('prefs', { game: prefs, scan: scanPrefs, voice }), saveSlots = () => store.write('slots', slots);
+const hasAwards = new Set(); let award = null; // award: the one just earned, shown for a while in place of the switch reminder
 let view = null, touch = false, busyUntil = 0, display = {};
 
 // Choices are not read out over the game's own voices, unless the player has just pressed a switch. The one missed is read afterwards.
@@ -15,7 +17,7 @@ let talking = false, quietSince = 0, owed = false, pressed = 0;
 function say(text, done) { if (talking && Date.now() - pressed > 250) { owed = true; setTimeout(done, 0); } else { owed = false; speech.speak(text, done); } }
 const speech = GameSpeech.createSpeech(voice, { synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance, setTimer: (f, ms) => setTimeout(f, ms), clearTimer: t => clearTimeout(t), announce: t => { $('announcer').textContent = t; } });
 const scan = ScanCore.createScanner({ prefs: scanPrefs, now: () => performance.now(), setTimer: (f, ms) => setTimeout(f, ms), clearTimer: t => clearTimeout(t), speak: say, say: t => speech.speak(t), render, isHidden: () => document.hidden });
-const hub = HubBridge.createBridge(window, scanPrefs, voice, { onSettings() { scan.prefsChanged({ fromHub: true }); help(); }, onDisplay(d) { display = d; look(); } });
+const hub = HubBridge.createBridge(window, scanPrefs, voice, { onSettings() { scan.prefsChanged({ fromHub: true }); help(); }, onDisplay(d) { display = d; look(); }, onAwards(ids) { for (const id of ids) hasAwards.add(id); } });
 
 /* ---- drawing ---- */
 const shown = () => ({ ...prefs, ...display });
@@ -27,7 +29,7 @@ function fit() {
 addEventListener('resize', fit); document.fonts?.ready.then(fit);
 function look() { const d = shown(); document.body.classList.toggle('large', !!d.largeText); document.body.classList.toggle('contrast', !!d.highContrast); document.body.classList.toggle('steel', d.lettering !== 'plain'); document.documentElement.style.setProperty('--mark', COLOURS[d.highlight] || COLOURS.yellow); help(); mark(); fit(); }
 const setup = () => ({ auto: scanPrefs.mode === 'auto', brake: scanPrefs.brake, parking: scanPrefs.parking, touch, ...switchNames(hub.embedded, () => localStorage.getItem('switch-hub-v1')) });
-function help() { const s = scan.state; $('help').textContent = helpLine(setup(), { parked: s.parked, braked: s.braked }); }
+function help() { const s = scan.state; $('help').classList.toggle('won', !!award); $('help').textContent = award ? `Achievement: ${award}` : helpLine(setup(), { parked: s.parked, braked: s.braked }); }
 function render(s) {
   const id = s.items[s.index]?.id; for (const b of $('menu').children) b.classList.toggle('sel', b.dataset.id === String(id));
   mark(); help();
@@ -270,6 +272,15 @@ setInterval(() => {
   if (free ? view.name !== k : k !== 'play' && ['thing', 'walk', 'grid', 'carry', 'item', 'on'].includes(view.name)) return resume();
   if (view.live && view.sig !== sig) { if (k === 'talk') talk(); else refresh(); }
 }, 200);
+
+/* ---- achievements: only the hub keeps them ---- */
+if (hub.embedded) fetch('hub.config.json').then(r => r.json()).then(m => {
+  let wait = 0;
+  watch(window, id => {
+    hub.award(id); if (hasAwards.has(id)) return; hasAwards.add(id);
+    award = m.achievements.find(a => a.id === id)?.title ?? null; help(); clearTimeout(wait); wait = setTimeout(() => { award = null; help(); }, 8000);
+  });
+}).catch(e => console.warn(e));
 
 /* ---- switches ---- */
 const editable = e => e.target instanceof HTMLElement && e.target.matches('input,select');

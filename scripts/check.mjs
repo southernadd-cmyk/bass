@@ -11,4 +11,5 @@ const m = JSON.parse(read('hub.config.json')); assert.equal(m.id, 'bass'); asser
 const page = String(read('index.html')); for (const [, f] of page.matchAll(/(?:src|href)="([^":#]+)"/g)) assert(fs.existsSync(path.join(out, f)), `${f} is missing`);
 assert.equal(Number(/SIZE = (\d+)/.exec(read('js/pieces.js'))[1]), read('data/games/sky-cd/sky.dsk').length); assert.equal(Number(/WASM = (\d+)/.exec(read('js/pieces.js'))[1]), read('scummvm.wasm').length);
 await import('./check-aim.mjs');
+await import('./check-awards.mjs');
 console.log('PASS: engine, scripts, file indexes, CD files, licences and hub description.');

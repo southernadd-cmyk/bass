@@ -23,7 +23,7 @@ h1{font-size:1.45rem;line-height:1.15;margin:0;color:var(--rust)}
 #menu button canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#000}
 #menu button.sel{outline:5px solid var(--mark);outline-offset:-2px;border-color:#000;background:#33464f}
 #menu button:focus-visible{outline:5px solid var(--mark)}
-#help{margin:0;color:var(--muted);font-size:.9rem}
+#help{margin:0;color:var(--muted);font-size:.9rem}#help.won{color:var(--mark)}
 #download-modal{position:absolute;left:12%;right:12%;bottom:8%;padding:12px 18px;background:#101619;border:2px solid var(--edge);border-radius:8px;display:none!important}
 #download-modal p{margin:0 0 6px;font-size:1rem}#download-modal-speed-text{display:none}
 #download-modal-progress{height:12px;background:#33454d;margin-bottom:8px}#download-modal-progress-fill{height:100%;width:0;background:var(--rust)}

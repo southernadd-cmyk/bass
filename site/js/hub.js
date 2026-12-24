@@ -62,6 +62,7 @@
       post({ type: 'narbe-scan-settings-request' });
       post({ type: 'narbe-voice-settings-request' });
       post({ type: 'switch-hub-display-settings-request' });
+      post({ type: 'hub-achievements-request' });
     }
     function receive(e) {
       if (!embedded || e.source !== win.parent) return;
@@ -72,6 +73,8 @@
       } else if (type === DISPLAY) {
         const d = readDisplay(e.data.settings);
         if (d) { display = d; handlers.onDisplay(display); }
+      } else if (type === 'hub-achievements-state' && Array.isArray(e.data.unlocked)) {
+        if (handlers.onAwards) handlers.onAwards(e.data.unlocked.filter(id => typeof id === 'string'));
       }
     }
 
@@ -97,6 +100,8 @@
       // A change made in this game's Settings goes back to the hub, which shares it with every game.
       tellScan(settings) { post({ type: SCAN, settings }); },
       tellVoice(settings) { post({ type: VOICE, settings }); },
+      // An achievement: the hub keeps it for the selected player, and ignores one that it already has.
+      award(id) { post({ type: 'hub-achievement-unlocked', achievementId: id }); },
       // Exit Game inside a hub: the hub closes the game and returns to its menu.
       exit() { post({ action: 'focusBackButton' }); },
       _receive: receive,

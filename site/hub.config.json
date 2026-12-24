@@ -8,5 +8,27 @@
   "image": "cover.webp",
   "standalone": true,
   "profileSaves": 1,
-  "hubs": { "switch": true, "benny": false }
+  "hubs": { "switch": true, "benny": false },
+  "achievements": [
+    {"id": "fire-exit", "title": "Fire exit", "description": "Force the first door open and step outside."},
+    {"id": "good-as-new", "title": "Good as new", "description": "Find Joey a new body."},
+    {"id": "fresh-air", "title": "Fresh air", "description": "Find a way out of the recycling plant."},
+    {"id": "clocking-on", "title": "Clocking on", "description": "Get inside the pipe factory."},
+    {"id": "handle-with-care", "title": "Handle with care", "description": "Step inside the reactor."},
+    {"id": "going-down", "title": "Going down", "description": "Reach the middle level of the city."},
+    {"id": "nosing-around", "title": "Nosing around", "description": "Look around inside Reich's apartment."},
+    {"id": "hole-in-the-head", "title": "Hole in the head", "description": "Get a Schriebmann port."},
+    {"id": "jacked-in", "title": "Jacked in", "description": "Enter LINC-space."},
+    {"id": "down-to-earth", "title": "Down to earth", "description": "Reach the park at the bottom of the city."},
+    {"id": "dog-paddle", "title": "Dog paddle", "description": "Send Spunky for a swim, then talk to Danielle about it."},
+    {"id": "order-order", "title": "Order, order", "description": "Go to court."},
+    {"id": "members-only", "title": "Members only", "description": "Get into the St James Club."},
+    {"id": "mind-the-gap", "title": "Mind the gap", "description": "Find the old tunnels under the city."},
+    {"id": "crystal-clear", "title": "Crystal clear", "description": "Reach the crystal in LINC-space."},
+    {"id": "its-alive", "title": "It's alive!", "description": "Find the way in to LINC itself."},
+    {"id": "best-body-yet", "title": "Best body yet", "description": "Give Joey a body that can pass for human."},
+    {"id": "family-reunion", "title": "Family reunion", "description": "Come face to face with the heart of LINC."},
+    {"id": "clear-skies", "title": "Clear skies", "description": "Finish the story and free the city."},
+    {"id": "long-live-linc", "title": "Long live LINC", "description": "See the other way the story can end."}
+  ]
 }
