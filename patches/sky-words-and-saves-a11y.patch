@@ -1,0 +1,183 @@
+diff --git a/engines/sky/logic.cpp b/engines/sky/logic.cpp
+index a46e590..210085e 100644
+--- a/engines/sky/logic.cpp
++++ b/engines/sky/logic.cpp
+@@ -2578,7 +2578,12 @@ bool Logic::fnPrintf(uint32 a, uint32 b, uint32 c) {
+ 	return true;
+ }
+ 
++bool Logic::isSpeakingA11y() const {
++	return !_skySound->speechFinished();
++}
++
+ void Logic::stdSpeak(Compact *target, uint32 textNum, uint32 animNum, uint32 base) {
++	_skyMouse->setSaidA11y(textNum);
+ 	animNum += target->megaSet / NEXT_MEGA_SET;
+ 	animNum &= 0xFF;
+ 
+diff --git a/engines/sky/logic.h b/engines/sky/logic.h
+index 74df323..2ef38f6 100644
+--- a/engines/sky/logic.h
++++ b/engines/sky/logic.h
+@@ -146,6 +146,7 @@ public:
+ 	~Logic();
+ 	void engine();
+ 	void useControlInstance(Control *control) { _skyControl = control; }
++	bool isSpeakingA11y() const;
+ 
+ 	uint16 mouseScript(uint32 scrNum, Compact *scriptComp);
+ 
+diff --git a/engines/sky/mouse.cpp b/engines/sky/mouse.cpp
+index 4d5b0bd..18c0f76 100644
+--- a/engines/sky/mouse.cpp
++++ b/engines/sky/mouse.cpp
+@@ -110,6 +110,7 @@ Mouse::Mouse(OSystem *system, Disk *skyDisk, SkyCompact *skyCompact, Screen *sky
+ 	_skyText = nullptr;
+ 	_skyLogic = nullptr;
+ 	_skyControl = nullptr;
++	_saidCountA11y = 0;
+ 	_mouseB = 0;
+ 	_currentCursor = 6;
+ 	_touchId = 0;
+@@ -269,6 +270,39 @@ bool Mouse::isUILive() {
+ 	return false;
+ }
+ 
++#ifdef __EMSCRIPTEN__
++static Common::String escapeA11y(const Common::String &text) {
++	// trim trailing whitespace, then JSON-escape
++	uint32 len = text.size();
++	while (len > 0 && (text[len - 1] == ' ' || text[len - 1] == '\t'))
++		len--;
++	Common::String esc;
++	for (uint32 k = 0; k < len; k++) {
++		byte c = (byte)text[k];
++		if (c == '"' || c == '\\') {
++			esc += '\\';
++			esc += (char)c;
++		} else if (c < 0x20) {
++			esc += ' ';
++		} else if (c >= 0x80) {
++			esc += Common::String::format("\\u00%02x", c);
++		} else {
++			esc += (char)c;
++		}
++	}
++	return esc;
++}
++#endif
++
++void Mouse::setSaidA11y(uint32 textNum) {
++#ifdef __EMSCRIPTEN__
++	if (!_skyText)
++		return;
++	_saidA11y = _skyText->getTextString(textNum);
++	_saidCountA11y++;
++#endif
++}
++
+ void Mouse::exportHotspotsA11y() {
+ #ifdef __EMSCRIPTEN__
+ 	if (!_skyText || !_skyLogic || !_skyCompact)
+@@ -331,7 +365,8 @@ void Mouse::exportHotspotsA11y() {
+ 				if (dup || n >= 64)
+ 					continue;
+ 				ids[n] = itemNum;
+-				txts[n] = item->cursorText;
++				// a line of conversation to choose keeps its text number in getToFlag (Logic::fnChooser)
++				txts[n] = _mMode == TEXT_CHOOSER ? item->getToFlag : item->cursorText;
+ 				xs[n] = (int)item->xcood + (int)item->mouseRelX - TOP_LEFT_X;
+ 				ys[n] = (int)item->ycood + (int)item->mouseRelY - TOP_LEFT_Y;
+ 				ws[n] = item->mouseSizeX;
+@@ -354,30 +389,15 @@ void Mouse::exportHotspotsA11y() {
+ 				nameCache[key] = _skyText->getTextString(txts[i]);
+ 			name = nameCache[key];
+ 		}
+-		// trim trailing whitespace, then JSON-escape
+-		uint32 len = name.size();
+-		while (len > 0 && (name[len - 1] == ' ' || name[len - 1] == '\t'))
+-			len--;
+-		Common::String esc;
+-		for (uint32 k = 0; k < len; k++) {
+-			byte c = (byte)name[k];
+-			if (c == '"' || c == '\\') {
+-				esc += '\\';
+-				esc += (char)c;
+-			} else if (c < 0x20) {
+-				esc += ' ';
+-			} else if (c >= 0x80) {
+-				esc += Common::String::format("\\u00%02x", c);
+-			} else {
+-				esc += (char)c;
+-			}
+-		}
++		Common::String esc = escapeA11y(name);
+ 		int qx = (xs[i] / 4) * 4;
+ 		int qy = (ys[i] / 4) * 4;
+ 		json += Common::String::format("%s{\"id\":%u,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"name\":\"%s\"}",
+ 			i ? "," : "", ids[i], qx, qy, ws[i], hs[i], esc.c_str());
+ 	}
+-	json += "]}";
++	json += Common::String::format("],\"talking\":%s,\"saidCount\":%u,\"said\":\"", _skyLogic->isSpeakingA11y() ? "true" : "false", _saidCountA11y);
++	json += escapeA11y(_saidA11y);
++	json += "\"}";
+ 
+ 	if (json != lastJson) {
+ 		lastJson = json;
+diff --git a/engines/sky/mouse.h b/engines/sky/mouse.h
+index 3770f48..a21509a 100644
+--- a/engines/sky/mouse.h
++++ b/engines/sky/mouse.h
+@@ -134,6 +134,7 @@ public:
+ 	uint16 giveXCood(Compact *itemData, uint32 id);
+ 	uint16 giveYCood(Compact *itemData, uint32 id);
+ 	void exportHotspotsA11y();
++	void setSaidA11y(uint32 textNum); // the line of speech that has just begun
+ 	void setLincInv(bool inv) {
+ 		_isLincInv = inv;
+ 	}
+@@ -223,6 +224,8 @@ protected:
+ 	Screen *_skyScreen;
+ 	Control *_skyControl;
+ 	Text *_skyText;
++	Common::String _saidA11y;
++	uint32 _saidCountA11y;
+ 
+ 	enum : uint8 {
+ 		GAMEPLAY,
+diff --git a/engines/sky/sky.cpp b/engines/sky/sky.cpp
+index eb353dd..379f6f9 100644
+--- a/engines/sky/sky.cpp
++++ b/engines/sky/sky.cpp
+@@ -19,6 +19,15 @@
+  *
+  */
+ 
++#ifdef __EMSCRIPTEN__
++#define FORBIDDEN_SYMBOL_EXCEPTION_FILE
++#include <emscripten.h>
++
++// The page asks for a save by setting window.__skySaveWanted. It stays set until a save is made.
++EM_JS(int, skyA11ySaveWanted, (), { return window.__skySaveWanted ? 1 : 0; });
++EM_JS(void, skyA11ySaveDone, (), { window.__skySaveWanted = false; });
++#endif
++
+ #include "backends/keymapper/keymapper.h"
+ 
+ #include "common/config-manager.h"
+@@ -277,6 +286,15 @@ Common::Error SkyEngine::go() {
+ 		}
+ 		_skyScreen->flip();
+ 
++#ifdef __EMSCRIPTEN__
++		// The usual autosave waits five minutes after a moment when it could not save; this one does not.
++		if (skyA11ySaveWanted() && canSaveGameStateCurrently(nullptr)) {
++			if (saveGameState(0, "Autosave", true).getCode() == Common::kNoError)
++				skyA11ySaveDone();
++			delayCount = _system->getMillis();
++		}
++#endif
++
+ 		if (_fastMode & 2)
+ 			delay(0);
+ 		else if (_fastMode & 1)

@@ -1,4 +1,4 @@
-name: Publish CD game to GitHub Pages
+name: Publish the game to GitHub Pages
 on:
   push:
     branches: [main]
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Cache verified engine and CD downloads
+      - name: Cache verified CD download
         uses: actions/cache@v4
         with:
           path: .asset-cache

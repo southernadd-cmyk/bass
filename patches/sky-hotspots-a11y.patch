@@ -1,0 +1,258 @@
+diff --git a/engines/sky/mouse.cpp b/engines/sky/mouse.cpp
+index 7cea255255..4d5b0bda11 100644
+--- a/engines/sky/mouse.cpp
++++ b/engines/sky/mouse.cpp
+@@ -19,6 +19,16 @@
+  *
+  */
+ 
++#ifdef __EMSCRIPTEN__
++#define FORBIDDEN_SYMBOL_EXCEPTION_FILE
++#include <emscripten.h>
++
++// Hand the hotspot list to the page's accessibility layer
++// (see Mouse::exportHotspotsA11y below).
++EM_JS(void, skyA11yExportHotspots, (const char *json), {
++	try { window.__skyHotspots = JSON.parse(UTF8ToString(json)); } catch (e) { }
++});
++#endif
+ 
+ #include "common/events.h"
+ #include "common/system.h"
+@@ -33,6 +43,7 @@
+ #include "sky/skydefs.h"
+ #include "sky/struc.h"
+ #include "sky/compact.h"
++#include "sky/text.h"
+ 
+ namespace Sky {
+ 
+@@ -96,6 +107,9 @@ Mouse::Mouse(OSystem *system, Disk *skyDisk, SkyCompact *skyCompact, Screen *sky
+ 	_skyCompact = skyCompact;
+ 	_system = system;
+ 	_skyScreen = skyScreen;
++	_skyText = nullptr;
++	_skyLogic = nullptr;
++	_skyControl = nullptr;
+ 	_mouseB = 0;
+ 	_currentCursor = 6;
+ 	_touchId = 0;
+@@ -255,7 +269,125 @@ bool Mouse::isUILive() {
+ 	return false;
+ }
+ 
++void Mouse::exportHotspotsA11y() {
++#ifdef __EMSCRIPTEN__
++	if (!_skyText || !_skyLogic || !_skyCompact)
++		return;
++
++	static Common::HashMap<uint64, Common::String> nameCache;
++	static Common::String lastJson;
++
++	const bool invMode = (_mMode == INVENTORY || _mMode == PRE_INVENTORY || _mMode == INV_TEMP_EXAMINE);
++
++	uint32 ids[64];
++	uint32 txts[64];
++	int xs[64], ys[64], ws[64], hs[64];
++	int n = 0;
++
++	if (invMode) {
++		uint32 *objList = _skyLogic->giveInvList();
++		uint32 num = Logic::_scriptVariables[MENU_LENGTH];
++		for (uint32 j = 0; j < num && n < 64; j++) {
++			uint32 id = objList[j];
++			if (!id)
++				continue;
++			Compact *item = _skyCompact->fetchCpt(id);
++			if (!item || (item->frame == 0 && item->cursorText == 0))
++				continue;
++			ids[n] = id;
++			txts[n] = item->cursorText;
++			xs[n] = (int)item->xcood + (int)item->mouseRelX - TOP_LEFT_X;
++			ys[n] = (int)item->ycood + (int)item->mouseRelY - TOP_LEFT_Y;
++			ws[n] = XWIDTH;
++			hs[n] = YDEPTH;
++			n++;
++		}
++	} else {
++		// Enumerate exactly like pointerEngine() does.
++		uint32 currentListNum = Logic::_scriptVariables[MOUSE_LIST_NO];
++		int guard = 0;
++		uint16 *currentList = nullptr;
++		do {
++			currentList = (uint16 *)_skyCompact->fetchCpt(currentListNum);
++			if (!currentList)
++				break;
++			while (*currentList != 0 && *currentList != 0xFFFF && guard++ < 8192) {
++				uint16 itemNum = *currentList++;
++				Compact *item = _skyCompact->fetchCpt(itemNum);
++				if (!item)
++					continue;
++				if (item->screen != Logic::_scriptVariables[SCREEN])
++					continue;
++				if (!(item->status & 16))
++					continue;
++				if (!item->mouseClick) // floors / non-interactive
++					continue;
++				if (item->mouseSizeX == 0 || item->mouseSizeY == 0)
++					continue;
++				bool dup = false;
++				for (int i = 0; i < n; i++) {
++					if (ids[i] == itemNum) { dup = true; break; }
++				}
++				if (dup || n >= 64)
++					continue;
++				ids[n] = itemNum;
++				txts[n] = item->cursorText;
++				xs[n] = (int)item->xcood + (int)item->mouseRelX - TOP_LEFT_X;
++				ys[n] = (int)item->ycood + (int)item->mouseRelY - TOP_LEFT_Y;
++				ws[n] = item->mouseSizeX;
++				hs[n] = item->mouseSizeY;
++				n++;
++			}
++			if (*currentList == 0xFFFF)
++				currentListNum = currentList[1];
++		} while (*currentList != 0 && guard < 8192);
++	}
++
++	Common::String json;
++	json += Common::String::format("{\"screen\":%d,\"mode\":%d,\"linc\":%s,\"touch\":%d,\"items\":[",
++		(int)Logic::_scriptVariables[SCREEN], (int)_mMode, _isLincInv ? "true" : "false", (int)_touchId);
++	for (int i = 0; i < n; i++) {
++		Common::String name;
++		if (txts[i] != 0) {
++			uint64 key = ((uint64)ids[i] << 32) | txts[i];
++			if (!nameCache.contains(key))
++				nameCache[key] = _skyText->getTextString(txts[i]);
++			name = nameCache[key];
++		}
++		// trim trailing whitespace, then JSON-escape
++		uint32 len = name.size();
++		while (len > 0 && (name[len - 1] == ' ' || name[len - 1] == '\t'))
++			len--;
++		Common::String esc;
++		for (uint32 k = 0; k < len; k++) {
++			byte c = (byte)name[k];
++			if (c == '"' || c == '\\') {
++				esc += '\\';
++				esc += (char)c;
++			} else if (c < 0x20) {
++				esc += ' ';
++			} else if (c >= 0x80) {
++				esc += Common::String::format("\\u00%02x", c);
++			} else {
++				esc += (char)c;
++			}
++		}
++		int qx = (xs[i] / 4) * 4;
++		int qy = (ys[i] / 4) * 4;
++		json += Common::String::format("%s{\"id\":%u,\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d,\"name\":\"%s\"}",
++			i ? "," : "", ids[i], qx, qy, ws[i], hs[i], esc.c_str());
++	}
++	json += "]}";
++
++	if (json != lastJson) {
++		lastJson = json;
++		skyA11yExportHotspots(json.c_str());
++	}
++#endif
++}
++
+ void Mouse::mouseEngine() {
++	exportHotspotsA11y();
+ 	_logicClick = (_mouseB > 0); // click signal is available for Logic for one gamecycle
+ 
+ 	if (!Logic::_scriptVariables[MOUSE_STOP]) {
+@@ -269,6 +401,7 @@ void Mouse::mouseEngine() {
+ }
+ 
+ void Mouse::mouseEngineIBASS() {
++	exportHotspotsA11y();
+ 	_logicClick = (_mouseB > 0);
+ 
+ 	if (_actionFlash) {
+diff --git a/engines/sky/mouse.h b/engines/sky/mouse.h
+index c5c479a38d..3770f48e2c 100644
+--- a/engines/sky/mouse.h
++++ b/engines/sky/mouse.h
+@@ -106,6 +106,7 @@ public:
+ 	void spriteMouse(uint16 frameNum, uint8 mouseX, uint8 mouseY);
+ 	void useLogicInstance(Logic *skyLogic) { _skyLogic = skyLogic; }
+ 	void useControlInstance(Control *control) { _skyControl = control; }
++	void useTextInstance(Text *skyText) { _skyText = skyText; }
+ 	void buttonPressed(uint8 button);
+ 	void mouseMoved(uint16 mouseX, uint16 mouseY);
+ 	void waitMouseNotPressed(int minDelay = 0);
+@@ -132,6 +133,7 @@ public:
+ 	int	doProximityHighlights(uint16 xPos, uint16 yPos);
+ 	uint16 giveXCood(Compact *itemData, uint32 id);
+ 	uint16 giveYCood(Compact *itemData, uint32 id);
++	void exportHotspotsA11y();
+ 	void setLincInv(bool inv) {
+ 		_isLincInv = inv;
+ 	}
+@@ -139,7 +141,7 @@ public:
+ 		return _isLincInv;
+ 	}
+ 	void incLincMenuRef() {
+-		_lincMenuRef++	;
++		_lincMenuRef++;
+ 	}
+ 	void pushInvY(uint16 y) {
+ 		_invYCoord = y;
+@@ -220,6 +222,7 @@ protected:
+ 	SkyCompact *_skyCompact;
+ 	Screen *_skyScreen;
+ 	Control *_skyControl;
++	Text *_skyText;
+ 
+ 	enum : uint8 {
+ 		GAMEPLAY,
+diff --git a/engines/sky/sky.cpp b/engines/sky/sky.cpp
+index 81baee6372..eb353dd2dd 100644
+--- a/engines/sky/sky.cpp
++++ b/engines/sky/sky.cpp
+@@ -422,6 +422,7 @@ Common::Error SkyEngine::init() {
+ 
+ 	_skyControl = new Control(this, _saveFileMan, _skyScreen, _skyDisk, _skyMouse, _skyText, _skyMusic, _skyLogic, _skySound, _skyCompact, _system, shortcutsKeymap);
+ 	_skyMouse->useControlInstance(_skyControl);
++	_skyMouse->useTextInstance(_skyText);
+ 	_skyLogic->useControlInstance(_skyControl);
+ 
+ 	switch (Common::parseLanguage(ConfMan.get("language"))) {
+diff --git a/engines/sky/text.cpp b/engines/sky/text.cpp
+index 048d5edfac..39727d3a34 100644
+--- a/engines/sky/text.cpp
++++ b/engines/sky/text.cpp
+@@ -191,6 +191,11 @@ void Text::getText(uint32 textNr) { //load text #"textNr" into textBuffer
+ 	} while (textChar);
+ }
+ 
++Common::String Text::getTextString(uint32 textNr) {
++	getText(textNr);
++	return Common::String(_textBuffer);
++}
++
+ void Text::fnPointerText(uint32 pointedId, uint16 mouseX, uint16 mouseY) {
+ 	Compact *ptrComp = _skyCompact->fetchCpt(pointedId);
+ 	DisplayedText text = lowTextManager(ptrComp->cursorText, TEXT_MOUSE_WIDTH, L_CURSOR, 242, Graphics::kTextAlignLeft);
+diff --git a/engines/sky/text.h b/engines/sky/text.h
+index 86409ed637..f01a86ed3e 100644
+--- a/engines/sky/text.h
++++ b/engines/sky/text.h
+@@ -24,6 +24,7 @@
+ 
+ 
+ #include "common/scummsys.h"
++#include "common/str.h"
+ #include "graphics/font.h"
+ #include "sky/sky.h"
+ 
+@@ -56,6 +57,7 @@ public:
+ 	void fnSetFont(uint32 fontNr);
+ 	void fnTextModule(uint32 textInfoId, uint32 textNo);
+ 	void fnPointerText(uint32 pointedId, uint16 mouseX, uint16 mouseY);
++	Common::String getTextString(uint32 textNr);
+ 	void logicCursor(Compact *textCompact, uint16 mouseX, uint16 mouseY);
+ 	void changeTextSpriteColor(uint8 *sprData, uint8 newCol);
+ 	uint32 giveCurrentCharSet();

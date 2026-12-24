@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "bass",
+  "title": "Beneath a Steel Sky",
+  "description": "Escape a city ruled by a machine, with your robot friend Joey. The 1994 adventure, with its original voices.",
+  "version": "1.0",
+  "launchPath": "./",
+  "image": "cover.webp",
+  "standalone": true,
+  "profileSaves": 1,
+  "hubs": { "switch": false, "benny": false }
+}

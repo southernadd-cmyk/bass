@@ -51,23 +51,6 @@ def main():
     if out.exists():
         shutil.rmtree(out)
     shutil.copytree(ROOT / 'site', out)
-    for name, path in assets.items():
-        if name in ('game', 'scummvm.wasm'):
-            continue
-        target = out / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(path, target)
-    engine = out / 'engine'
-    engine.mkdir(exist_ok=True)
-    manifest = []
-    with assets['scummvm.wasm'].open('rb') as wasm:
-        i = 0
-        while chunk := wasm.read(8 * 1024 * 1024):
-            name = f'engine/runtime-{i}.bin'
-            (out / name).write_bytes(chunk)
-            manifest.append({'url': name, 'size': len(chunk)})
-            i += 1
-    (engine / 'manifest.json').write_text(json.dumps(manifest, indent=2))
     game = out / 'data/games/sky-cd'
     game.mkdir(parents=True)
     with zipfile.ZipFile(assets['game']) as archive:
@@ -77,7 +60,6 @@ def main():
             if len(data) != spec['size'] or hashlib.sha256(data).hexdigest() != spec['sha256']:
                 raise RuntimeError('Incorrect CD game resource: ' + name)
             (game / name).write_bytes(data)
-    (out / 'data/gui-icons').mkdir(exist_ok=True)
     data = out / 'data'
     for directory in sorted([data] + [p for p in data.rglob('*') if p.is_dir()], key=lambda p: len(p.parts), reverse=True):
         index = {p.name: {} if p.is_dir() else p.stat().st_size for p in sorted(directory.iterdir()) if p.name != 'index.json'}

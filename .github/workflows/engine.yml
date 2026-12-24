@@ -1,0 +1,30 @@
+# Builds the ScummVM engine with this repository's patches. It publishes nothing: download the
+# "engine" artifact, test it, then copy scummvm.js and scummvm.wasm into site/.
+name: Build the engine
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['patches/**', '.github/workflows/engine.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: bass }
+      - uses: actions/checkout@v4
+        with: { repository: chkuendig/scummvm, ref: 0f7a44f1061b19842f1dfcf5a4afbea7d39a087f, path: scummvm }
+      - name: Apply the patches
+        working-directory: scummvm
+        run: git apply ../bass/patches/sky-hotspots-a11y.patch && git apply ../bass/patches/sky-words-and-saves-a11y.patch
+      - name: Build
+        working-directory: scummvm
+        run: |
+          ./dists/emscripten/build.sh setup
+          ./dists/emscripten/build.sh configure --disable-all-engines --enable-engine=sky --disable-cloud --disable-mad --disable-vorbis --disable-theoradec --disable-fribidi --disable-faad --disable-fluidsynth
+          ./dists/emscripten/build.sh make
+      - uses: actions/upload-artifact@v4
+        with: { name: engine, path: "scummvm/scummvm.js\nscummvm/scummvm.wasm", if-no-files-found: error }

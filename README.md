@@ -1,58 +1,40 @@
-# Beneath a Steel Sky — CD browser edition
+# Beneath a Steel Sky for one or two switches
 
-Play the original CD edition with speech, subtitles, original artwork, music and effects. Powered by ScummVM's WebAssembly port.
+Revolution Software's 1994 adventure, in its original CD edition with voices, playable in a browser with one switch, two switches, touch or a mouse. It runs on ScummVM and works on its own or in the [Switch Game Hub](https://southernadd-cmyk.github.io/switch/).
 
-## GitHub Pages
+## How it plays
 
-1. Open this repository's **Settings → Pages**.
-2. Under **Build and deployment → Source**, select **GitHub Actions**.
-3. Open **Actions → Publish CD game to GitHub Pages → Run workflow** if the first run finished before Pages was enabled.
-4. When deployment succeeds, open https://southernadd-cmyk.github.io/bass/.
+The picture is on the left and the choices are beside it. Space moves and Enter chooses; with one switch the highlight moves by itself. The hub's switch, speech and display settings are used when it is opened from there.
 
-The Pages workflow builds a complete static site, including the large game files. This repository keeps the editable browser source and a checksum-pinned build recipe. Runtime binaries and game data are downloaded during the build and included in the Pages artifact; the published game does not depend on external asset hosts while playing.
+- **Things in the picture** are listed by name. Choose one, then use it, look at it, or use something you carry on it.
+- **Things I carry** opens the game's strip of items.
+- **Conversations** list each line you can say.
+- **Walk or point** walks Foster about, or points anywhere by row and square.
+- **Saving**: the game saves by itself every few seconds. Save keeps a moment, and Go back returns to a saved or earlier one, including after Foster dies.
 
-## Play
+In this game a left click looks, walks, or uses what is in hand, and a right click acts. The mouse works on the picture as it always did.
 
-- Click **Play the original**, then allow the initial engine and game downloads to finish.
-- Click **Enable sound** if your browser blocks audio after loading.
-- Left click to walk/look; right click to interact/talk.
-- Move to the top edge for inventory.
-- Press **F5**, or use **Save / load**, for the game's original menu.
-- Speech and subtitles are enabled by default. Sound levels can be changed in the game menu.
-- Save before leaving. Saves belong to this browser and origin; clearing site data removes them. Old floppy-edition saves should not be assumed compatible with this CD edition.
+## Files
 
-A desktop browser with a mouse is recommended. First-time downloads are larger than the floppy version: sky.dsk is approximately 72 MB plus the engine and support files.
+| Path | What it is |
+|---|---|
+| `site/js/game.mjs` | The choices, and following the game |
+| `site/js/engine.mjs` | Starting ScummVM, clicks, and save files |
+| `site/js/setup.js`, `store.js`, `hub.js` | Each player's own saves, and the hub's messages |
+| `site/js/scan-core.js`, `speech.js`, `controls.mjs` | Switch scanning and speech, shared with Scree! |
+| `site/scummvm.js`, `.wasm` | The engine, built with `patches/sky-hotspots-a11y.patch` |
+| `patches/` | Changes to ScummVM's Sky engine, under its licence |
 
-## Local build
-
-Python 3.11+ and Node.js are used by the checks. No third-party Python packages are required.
-
-```sh
-python scripts/build.py
-node scripts/check.mjs
-python -m http.server 8000 --bind 127.0.0.1 --directory _site
-```
-
-Then open http://localhost:8000/. On Windows, `py` can replace `python`. Keep the server terminal open. Opening index.html directly through file:// does not work.
-
-You can use a local copy of the supplied CD archive:
+## Build and test
 
 ```sh
-python scripts/build.py --game-zip /path/to/sky-cd.zip
+python scripts/build.py      # makes _site; downloads the CD game, checked against assets.lock.json
+node scripts/check.mjs       # checks _site
+node tools/serve.mjs 8162    # serves site/ with the CD files in .asset-cache/cd
 ```
 
-The `site/` directory contains the editable shell; `_site/` is the complete generated output to upload to a static web host. The fetch adapter handles ScummVM's virtual `/data` paths when hosted under `/bass/` or another subdirectory.
+The "Build the engine" workflow builds ScummVM from commit `0f7a44f1061b19842f1dfcf5a4afbea7d39a087f` of [chkuendig/scummvm](https://github.com/chkuendig/scummvm) with both patches. `sky-words-and-saves-a11y.patch` adds the words of speech and conversation choices, and saves when the page asks.
 
-## Assets and attribution
+## Credits
 
-All downloads and extracted CD resources are checked against `assets.lock.json`. A changed upstream file stops the build rather than silently mixing incompatible engine versions. The CD archive checksum matches the supplied `sky-cd.zip`.
-
-- Game © Revolution Software Ltd.; original distribution readme included in the built `data/games/sky-cd/readme.txt`.
-- ScummVM © the ScummVM team; see `site/COPYING.txt` and `site/COPYRIGHT.txt`.
-- Web port and corresponding source/build instructions: https://github.com/chkuendig/scummvm-demo and https://github.com/chkuendig/scummvm.
-- Runtime distribution: https://scummvm.kuendig.io/.
-- CD archive distribution: https://www.dosgamesarchive.com/file/beneath-a-steel-sky/sky-cd.
-
-Preserve the original notices when redistributing. Do not charge for the game itself.
-
-The automated checks validate binary integrity, resource indexes, speech configuration and subdirectory request routing. They do not constitute a full gameplay or audible-dialogue playtest.
+The game is © Revolution Software Ltd, who released it as freeware; its data is unmodified, and its readme and licence are included. ScummVM is © the ScummVM team, under the GNU General Public License: see `site/COPYING.txt`, `site/COPYRIGHT.txt` and `site/credits.html`. Do not charge for the game itself.
