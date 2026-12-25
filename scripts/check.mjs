@@ -12,4 +12,5 @@ const page = String(read('index.html')); for (const [, f] of page.matchAll(/(?:s
 assert.equal(Number(/SIZE = (\d+)/.exec(read('js/pieces.js'))[1]), read('data/games/sky-cd/sky.dsk').length); assert.equal(Number(/WASM = (\d+)/.exec(read('js/pieces.js'))[1]), read('scummvm.wasm').length);
 await import('./check-aim.mjs');
 await import('./check-awards.mjs');
+await import('./check-controls.mjs');
 console.log('PASS: engine, scripts, file indexes, CD files, licences and hub description.');

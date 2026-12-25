@@ -1,40 +1,16 @@
-// Every instruction that names a switch, worded for this player's own setup. No screen code.
-// The hub turns a player's chosen keys or clicks into Space and Enter before a game sees them, so
-// the game has to look up what the player really presses.
-const usable = id => typeof id === 'string' && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(id);
-export function keyName(id) { // the same names the hub uses
-  if (/^Mouse(Left|Middle|Right)$/.test(id)) return `${id.slice(5)} click`;
-  return id.replace(/^(?:Key|Digit)(?=.$)/, '').replace(/^Arrow(\w+)$/, '$1 arrow').replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
-}
-// The names of the two switches. On the hub: the player's choice, or plain words if it cannot be read.
-export function switchNames(embedded, read) {
-  if (!embedded) return { next: 'Space', select: 'Enter' };
-  try {
-    const p = JSON.parse(read());
-    if (p && typeof p === 'object') {
-      if (p.nextKey === undefined && p.selectKey === undefined) return { next: 'Space', select: 'Enter' };
-      if (usable(p.nextKey) && usable(p.selectKey) && p.nextKey !== p.selectKey) return { next: keyName(p.nextKey), select: keyName(p.selectKey) };
-    }
-  } catch { /* not readable: use the plain words */ }
-  return { next: 'Your move switch', select: 'Your select switch' };
-}
-const inside = n => / click$|^Your /.test(n) ? n[0].toLowerCase() + n.slice(1) : n; // part-way through a sentence
-const press = n => / click$/.test(n) ? inside(n) : `press ${inside(n)}`;
-const cap = t => t[0].toUpperCase() + t.slice(1);
-
-// c: { auto, brake, parking, touch, next, select }
+// Control guidance describes physical switch roles, never their HID mapping.
+// The hub/input layer still translates the player's switch presses as before.
 export function helpLine(c, { parked = false, braked = false } = {}) {
   if (c.touch) return 'Tap what you want.';
-  if (!c.auto) return `${c.next}: next. Hold ${inside(c.next)}: go back. ${c.select}: choose.`;
-  if (parked) return `Parked. ${c.select}: start the highlight moving.`;
-  if (braked) return `Paused. ${c.next} again: carry on. ${c.select}: choose.`;
-  return `${c.select}: choose.${c.brake ? ` ${c.next}: pause.` : ''}`;
+  if (!c.auto) return 'Next switch: move. Hold Next: go back. Select switch: choose.';
+  if (parked) return 'Parked. Press your switch to start scanning.';
+  if (braked) return 'Paused. Press your optional pause switch again to resume, or your select switch to choose.';
+  return 'Wait for the highlight. Press your switch to choose.';
 }
 export function lessonLine(c, colour = 'yellow') {
   if (c.touch) return 'Tap a choice beside the picture, or tap the picture itself.';
-  if (!c.auto) return `${c.next} moves the ${colour} highlight. ${c.select} chooses. Hold ${inside(c.next)} to go back.`;
-  const start = c.parking !== 'off' ? `${cap(press(c.select))} to start the ${colour} highlight moving. When it is on what you want, ${press(c.select)} again.`
-    : `The ${colour} highlight moves by itself. When it is on what you want, ${press(c.select)}.`;
-  return `${start}${c.brake ? ` ${c.next} pauses it.` : ''}`;
+  if (!c.auto) return `The Next switch moves the ${colour} highlight. The Select switch chooses. Hold Next to go back.`;
+  return c.parking !== 'off' ? `Press your switch to start the ${colour} highlight moving. When it is on what you want, press your switch again.`
+    : `The ${colour} highlight moves by itself. When it is on what you want, press your switch.`;
 }
-export const modeNote = c => c.auto ? 'The highlight moves by itself' : `${c.next} moves, ${inside(c.select)} chooses`;
+export const modeNote = c => c.auto ? 'The highlight moves by itself' : 'Next switch moves, Select switch chooses';

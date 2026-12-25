@@ -2,7 +2,7 @@
 import * as E from './engine.mjs';
 import { aim, BUTTONS, walkSpots } from './aim.mjs';
 import { watch } from './awards.mjs';
-import { helpLine, lessonLine, modeNote, switchNames } from './controls.mjs';
+import { helpLine, lessonLine, modeNote } from './controls.mjs';
 const $ = id => document.getElementById(id), store = window.bassStore;
 const saved = store.read('prefs') || {}, prefs = { music: 160, largeText: false, highContrast: false, highlight: 'yellow', lettering: 'game', ...saved.game };
 const scanPrefs = { ...ScanCore.defaultPrefs(), ...saved.scan }, voice = { enabled: true, voiceName: null, voiceIndex: 0, rate: 1, pitch: 1, volume: 1, ...saved.voice };
@@ -28,7 +28,7 @@ function fit() {
 }
 addEventListener('resize', fit); document.fonts?.ready.then(fit);
 function look() { const d = shown(); document.body.classList.toggle('large', !!d.largeText); document.body.classList.toggle('contrast', !!d.highContrast); document.body.classList.toggle('steel', d.lettering !== 'plain'); document.documentElement.style.setProperty('--mark', COLOURS[d.highlight] || COLOURS.yellow); help(); mark(); fit(); }
-const setup = () => ({ auto: scanPrefs.mode === 'auto', brake: scanPrefs.brake, parking: scanPrefs.parking, touch, ...switchNames(hub.embedded, () => localStorage.getItem('switch-hub-v1')) });
+const setup = () => ({ auto: scanPrefs.mode === 'auto', brake: scanPrefs.brake, parking: scanPrefs.parking, touch });
 function help() { const s = scan.state; $('help').classList.toggle('won', !!award); $('help').textContent = award ? `Achievement: ${award}` : helpLine(setup(), { parked: s.parked, braked: s.braked }); }
 function render(s) {
   const id = s.items[s.index]?.id; for (const b of $('menu').children) b.classList.toggle('sel', b.dataset.id === String(id));
