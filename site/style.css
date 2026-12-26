@@ -3,21 +3,25 @@
 html,body{height:100%}
 body{margin:0;background:#101619;color:var(--ink);font:18px/1.35 Arial,Helvetica,sans-serif;overflow:hidden}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-#game{height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) clamp(270px,31vw,430px);gap:14px;padding:12px}
+#game{height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) clamp(270px,31vw,430px);grid-template-rows:minmax(0,1fr);gap:14px;padding:12px}
 #stage{position:relative;align-self:center;justify-self:center;width:min(100%,calc((100dvh - 24px)*4/3));aspect-ratio:4/3;background:#000;overflow:hidden}
 #canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;outline:none;image-rendering:pixelated}
 #cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 [data-view=play] #cover{display:none}
 #mark{position:absolute;pointer-events:none;border:4px solid var(--mark);box-shadow:0 0 0 3px #000,inset 0 0 0 3px #000}
-#side{display:flex;flex-direction:column;gap:8px;min-height:0}
+/* Preserve the picture and font size. When all seven choices cannot fit, the
+   choice column may reflow vertically; the scanner reveals each highlighted
+   control without moving the picture or the containing Hub page. */
+#side{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:4px}
+#side> :not(#menu){flex-shrink:0;overflow-wrap:anywhere}
 h1{font-size:1.45rem;line-height:1.15;margin:0;color:var(--rust)}
-#text{margin:0;color:var(--ink);white-space:pre-line;overflow:auto}
+#text{margin:0;color:var(--ink);white-space:pre-line}
 #text:empty{display:none}
 #said{margin:0;font-size:1.2rem;font-weight:bold}
-#credits{position:absolute;right:12px;bottom:10px;color:var(--muted);font-size:.8rem}[data-view=play] #credits{display:none}
+#credits{align-self:flex-end;color:var(--muted);font-size:.8rem}[data-view=play] #credits{display:none}
 #bar{height:22px;border:2px solid var(--edge);border-radius:8px;overflow:hidden;background:var(--panel)}#bar i{display:block;height:100%;width:0;background:var(--rust)}
-#menu{display:flex;flex-direction:column;gap:7px;flex:1 1 auto;min-height:0}
-#menu button{flex:0 1 74px;min-height:42px;width:100%;padding:5px 14px;text-align:left;font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--edge);border-radius:8px;cursor:pointer;overflow:hidden}
+#menu{display:flex;flex-direction:column;gap:7px;flex:1 0 auto;min-width:0}
+#menu button{flex:0 0 auto;min-width:0;min-height:clamp(42px,8dvh,74px);width:100%;padding:5px 14px;text-align:left;font:inherit;color:var(--ink);background:var(--panel);border:2px solid var(--edge);border-radius:8px;cursor:pointer;overflow-wrap:anywhere}
 #menu button b{display:block}
 #menu button small{display:block;color:var(--muted);font-size:.82rem}
 #menu button canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#000}
@@ -33,8 +37,14 @@ body.large{font-size:22px}
 @font-face{font-family:Steel;src:url(font/beneath-a-steel-sky-inset.otf);font-display:swap}
 body.steel{font:20px/1.25 Steel,'Steel Gaps',Arial,Helvetica,sans-serif}
 body.steel :is(h1,#said,#menu button b){font-weight:normal}body.steel :is(#said,#help,#menu button small){font-size:20px}body.steel h1{font-size:30px;line-height:1.1}
-body.steel.large:not(.tight),body.steel.large:not(.tight) :is(#said,#menu button small){font-size:30px}
+body.steel.large,body.steel.large :is(#said,#menu button small){font-size:30px}
 body.steel #credits{font:.8rem Arial,Helvetica,sans-serif}
 body.contrast{background:#000;--panel:#000;--edge:#fff;--ink:#fff;--muted:#fff;--rust:#fff}
 body.contrast #menu button.sel{background:#fff;color:#000}body.contrast #menu button.sel small{color:#000}
-@media(max-aspect-ratio:1/1){#game{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#stage{width:min(100%,calc(45dvh*4/3))}}
+@media(max-height:550px){#game{gap:8px;padding:8px}#side,#menu{gap:4px}#stage{width:min(100%,calc((100dvh - 16px)*4/3))}}
+@media(max-aspect-ratio:1/1){
+  #game{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:6px;padding:8px}
+  #stage{width:min(100%,calc(36dvh*4/3))}
+  #side,#menu{gap:4px}
+  #menu button{min-height:42px}
+}

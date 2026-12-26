@@ -21,18 +21,26 @@ const hub = HubBridge.createBridge(window, scanPrefs, voice, { onSettings() { sc
 
 /* ---- drawing ---- */
 const shown = () => ({ ...prefs, ...display });
-// Large game lettering takes a lot of room. A list that would be cut off is drawn one size smaller.
-function fit() {
-  const c = document.body.classList, cut = e => e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2; c.remove('tight');
-  if (c.contains('steel') && c.contains('large') && [$('side'), $('text'), $('menu'), ...$('menu').children].some(cut)) c.add('tight');
+// Keep the selected button fully visible when it wraps or the choice column
+// needs vertical reflow. Scroll ONLY the side panel, never the stage or Hub.
+function revealChoice() {
+  const b = $('menu').querySelector('.sel'); if (!b) return;
+  const side = $('side'), bounds = side.getBoundingClientRect(), r = b.getBoundingClientRect();
+  const top = bounds.top + side.clientTop + 4, bottom = bounds.top + side.clientTop + side.clientHeight - 4;
+  if (r.top < top || r.height > bottom - top) side.scrollTop += r.top - top;
+  else if (r.bottom > bottom) side.scrollTop += r.bottom - bottom;
 }
-addEventListener('resize', fit); document.fonts?.ready.then(fit);
-function look() { const d = shown(); document.body.classList.toggle('large', !!d.largeText); document.body.classList.toggle('contrast', !!d.highContrast); document.body.classList.toggle('steel', d.lettering !== 'plain'); document.documentElement.style.setProperty('--mark', COLOURS[d.highlight] || COLOURS.yellow); help(); mark(); fit(); }
+addEventListener('resize', revealChoice); document.fonts?.ready.then(revealChoice);
+if (typeof ResizeObserver === 'function') {
+  const observer = new ResizeObserver(revealChoice);
+  for (const id of ['side', 'title', 'text', 'said', 'bar', 'menu', 'help']) observer.observe($(id));
+}
+function look() { const d = shown(); document.body.classList.toggle('large', !!d.largeText); document.body.classList.toggle('contrast', !!d.highContrast); document.body.classList.toggle('steel', d.lettering !== 'plain'); document.documentElement.style.setProperty('--mark', COLOURS[d.highlight] || COLOURS.yellow); help(); mark(); revealChoice(); }
 const setup = () => ({ auto: scanPrefs.mode === 'auto', brake: scanPrefs.brake, parking: scanPrefs.parking, touch });
 function help() { const s = scan.state; $('help').classList.toggle('won', !!award); $('help').textContent = award ? `Achievement: ${award}` : helpLine(setup(), { parked: s.parked, braked: s.braked }); }
 function render(s) {
   const id = s.items[s.index]?.id; for (const b of $('menu').children) b.classList.toggle('sel', b.dataset.id === String(id));
-  mark(); help();
+  mark(); help(); revealChoice();
 }
 function mark() { // the highlight on the picture itself
   const it = scan.state.items[scan.state.index], r = it?.rect?.(), m = $('mark'); m.hidden = !r; if (!r) return;
@@ -41,7 +49,7 @@ function mark() { // the highlight on the picture itself
 }
 const PAGE = 7;
 // v: { name, title, text, items(), quiet, say, live }. Long lists are shown a page at a time.
-function open(v, { keepId = null, page = 0, say = v.say ?? null } = {}) { view = v; v.page = page; draw(); scan.open(v.shown, { keepId, say: v.quiet ? null : say }); }
+function open(v, { keepId = null, page = 0, say = v.say ?? null } = {}) { view = v; v.page = page; draw(); $('side').scrollTop = 0; scan.open(v.shown, { keepId, say: v.quiet ? null : say }); }
 // What a list was made from. It is noted when the list is drawn, so any later change is seen, however soon it comes.
 const picture = (k = kind()) => `${k}|${k === 'play' ? things().map(i => i.id + i.label).join() : k === 'talk' ? E.scene(E.snapshot()).map(i => i.id + i.name).join() : ''}`;
 function refresh() { draw(); scan.update(view.shown); }
@@ -49,7 +57,7 @@ function draw() {
   if (view.live) view.sig = picture();
   const all = view.items(), tail = all.filter(i => i.tail), list = all.filter(i => !i.tail), room = PAGE - tail.length;
   const pages = list.length <= room ? 1 : Math.ceil(list.length / (room - 1)); view.page = Math.min(view.page, pages - 1);
-  view.shown = pages === 1 ? all : [...list.slice(view.page * (room - 1), (view.page + 1) * (room - 1)), { id: 'more', label: 'More', activate: () => { view.page = (view.page + 1) % pages; draw(); scan.open(view.shown, { say: `Page ${view.page + 1} of ${pages}` }); } }, ...tail];
+  view.shown = pages === 1 ? all : [...list.slice(view.page * (room - 1), (view.page + 1) * (room - 1)), { id: 'more', label: 'More', activate: () => { view.page = (view.page + 1) % pages; draw(); $('side').scrollTop = 0; scan.open(view.shown, { say: `Page ${view.page + 1} of ${pages}` }); } }, ...tail];
   if (view.quiet) for (const i of view.shown) i.quiet = true;
   $('title').textContent = view.title; $('text').textContent = view.text || '';
   $('menu').replaceChildren(...view.shown.map(i => {
@@ -58,7 +66,7 @@ function draw() {
     if (i.note) { const n = document.createElement('small'); n.textContent = i.note; b.append(n); }
     if (i.line) { const c = document.createElement('canvas'); c.width = i.line.w * 3; c.height = i.line.h * 3; E.crop(i.line, c); b.append(c); }
     b.addEventListener('click', () => { if (view.shown.includes(i)) i.activate(); }); return b;
-  })); fit();
+  }));
 }
 
 /* ---- what is in the picture ---- */

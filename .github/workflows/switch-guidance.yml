@@ -13,3 +13,14 @@ jobs:
           node-version: '22'
       - run: node scripts/check-controls.mjs
       - run: node --check site/js/game.mjs
+  choice-reflow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-package-lock --no-save playwright@1.56.1
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: node scripts/check-reflow.mjs
