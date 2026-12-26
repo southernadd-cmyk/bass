@@ -26,7 +26,7 @@
   const INTERVALS = [1000, 2000, 3000, 4000, 5000];
 
   function defaultPrefs() {
-    return { mode: 'manual', interval: 2000, brake: true, parking: 'off', parkLoops: 2, filter: 50, wait: false };
+    return { mode: 'auto', interval: 2000, brake: true, parking: 'off', parkLoops: 2, filter: 50, wait: false };
   }
 
   // opts:
