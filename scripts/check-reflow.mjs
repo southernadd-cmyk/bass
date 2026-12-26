@@ -10,8 +10,9 @@ const mime = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.mj
 const browser = await chromium.launch({headless:true});
 try {
   const p = await browser.newPage({viewport:{width:1272,height:664}, serviceWorkers:'block'});
-  // Exercise the exact checked-out entry point and wrapper, with game data
-  // served by the game's own published Pages site.
+  // Exercise the exact checked-out entry point and wrapper. Default CI uses
+  // a deterministic engine-boundary fixture; optional live mode gets game
+  // data from the game's own published Pages site.
   await p.route(entry + '**', async route => {
     if (!live && route.request().url() === entry + 'scummvm.js') {
       // Deterministic engine boundary: the actual entry page, wrapper, menus,
@@ -38,9 +39,13 @@ try {
       await route.fulfill({body:await readFile(file), contentType:mime[extname(file)] || 'application/octet-stream'});
     } catch (err) { if (err.code === 'ENOENT') { if (live) await route.continue(); else await route.abort(); } else throw err; }
   });
-  await p.addInitScript(() => localStorage.setItem('bass-prefs', JSON.stringify({
-    game:{music:0},voice:{enabled:false},scan:{mode:'manual',filter:50}
-  })));
+  await p.addInitScript(() => {
+    const automatic = sessionStorage.getItem('test-auto') === '1';
+    localStorage.setItem('bass-prefs', JSON.stringify({
+      game:{music:0,largeText:automatic},voice:{enabled:false},
+      scan:{mode:automatic?'auto':'manual',filter:50,interval:1000,parking:'off'}
+    }));
+  });
   await p.goto(entry, {waitUntil:'domcontentloaded'});
   const buttons = p.locator('#menu button');
   const selected = p.locator('#menu button.sel');
@@ -133,9 +138,7 @@ try {
   if (!live) {
     // One-switch mode and genuine user-selected large lettering, not a
     // synthetic scanner state. The browser emulates a Select switch.
-    await p.addInitScript(()=>localStorage.setItem('bass-prefs',JSON.stringify({
-      game:{music:0,largeText:true},voice:{enabled:false},scan:{mode:'auto',interval:1000,parking:'off'}
-    })));
+    await p.evaluate(()=>sessionStorage.setItem('test-auto','1'));
     await p.setViewportSize({width:312,height:647});
     await p.reload({waitUntil:'domcontentloaded'});
     await p.locator('#menu [data-id=new].sel').waitFor({timeout:12000});
