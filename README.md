@@ -4,7 +4,7 @@ Revolution Software's 1994 adventure, in its original CD edition with voices, pl
 
 ## How it plays
 
-The picture is on the left and the choices are beside it. Space moves and Enter chooses; with one switch the highlight moves by itself. The hub's switch, speech and display settings are used when it is opened from there.
+The picture is on the left and the choices are beside it. With one switch and Auto Scan on, the highlight moves by itself: Enter chooses, and Space pauses or resumes the scan. Space moves to the next choice in two-switch mode, or when Auto Scan is off. The hub's switch, speech and display settings are used when it is opened from there.
 
 - **Things in the picture** are listed by name. Choose one, then use it, look at it, or use something you carry on it.
 - **Things I carry** opens the game's strip of items.
