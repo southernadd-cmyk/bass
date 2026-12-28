@@ -49,7 +49,10 @@ function mark() { // the highlight on the picture itself
 }
 const PAGE = 7;
 // v: { name, title, text, items(), quiet, say, live }. Long lists are shown a page at a time.
-function open(v, { keepId = null, page = 0, say = v.say ?? null } = {}) { view = v; v.page = page; draw(); $('side').scrollTop = 0; scan.open(v.shown, { keepId, say: v.quiet ? null : say }); }
+// The announcer is a live region, and what it last said stays in the page's text after the
+// speech ends. Clear it as a screen opens so a finished screen's words ("Loading…") stop being
+// read out; the new screen's own announcement, if it has one, follows immediately.
+function open(v, { keepId = null, page = 0, say = v.say ?? null } = {}) { view = v; v.page = page; draw(); $('side').scrollTop = 0; $('announcer').textContent = ''; scan.open(v.shown, { keepId, say: v.quiet ? null : say }); }
 // What a list was made from. It is noted when the list is drawn, so any later change is seen, however soon it comes.
 const picture = (k = kind()) => `${k}|${k === 'play' ? things().map(i => i.id + i.label).join() : k === 'talk' ? E.scene(E.snapshot()).map(i => i.id + i.name).join() : ''}`;
 function refresh() { draw(); scan.update(view.shown); }
