@@ -224,13 +224,13 @@ const menu = keepId => open({ name: 'menu', title: 'Menu', items: () => [
 
 /* ---- title, help and settings ---- */
 const carryOn = () => begin(true);
-const title = keepId => open({ name: 'title', title: 'Beneath a Steel Sky', text: 'Revolution Software, 1994', items: () => [
+const title = keepId => { pieces.prepare(slots.started, true); open({ name: 'title', title: 'Beneath a Steel Sky', text: 'Revolution Software, 1994', items: () => [
   ...(slots.started ? [{ id: 'on', label: 'Carry on', activate: carryOn }] : []),
   { id: 'new', label: 'New game', activate: () => slots.started ? sure('Start a new game?', () => begin(false), title) : begin(false) },
   { id: 'how', label: 'How to play', activate: () => how(() => title('how')) }, { id: 'set', label: 'Settings', activate: () => settings(() => title('set')) },
   { id: 'about', label: 'About', activate: () => note('About', 'Beneath a Steel Sky is © Revolution Software Ltd, who released it as freeware. This is the original, unmodified CD game.\n\nIt runs on ScummVM, free software under the GNU General Public License. The full credits and licences are on the credits page of this site.', () => title('about')) },
   ...(hub.embedded ? [{ id: 'exit', label: 'Exit game', activate: () => hub.exit() }] : []),
-] }, { keepId: typeof keepId === 'string' ? keepId : null });
+] }, { keepId: typeof keepId === 'string' ? keepId : null }); };
 function how(next) {
   const pages = [lessonLine(setup(), shown().highlight), 'You are Robert Foster. Choose a thing in the picture, then choose to use it, look at it, or use something you carry on it.', 'When people talk, the choices wait. When it is your turn to speak, choose a line.', 'Foster can die. The game saves by itself, and Go back takes you to an earlier moment.'];
   const page = n => open({ name: 'how', title: 'How to play', text: pages[n], say: pages[n], items: () => [{ id: 'next', label: n < pages.length - 1 ? 'Next' : 'Done', activate: () => n < pages.length - 1 ? page(n + 1) : next() }] }); page(0);
@@ -255,7 +255,7 @@ function settings(next) {
 function begin(load) {
   $('game').dataset.view = 'play'; if (!load) { slots.list = slots.list.filter(s => s.own); slots.list.push({ id: 'before', at: Date.now(), place: null, own: true }); saveSlots(); }
   busyUntil = Infinity; started = false; loading();
-  E.start({ load: load && store.canSave, music: prefs.music, onStatus: () => {}, onFail: failed });
+  pieces.prepare(load); E.start({ load: load && store.canSave, music: prefs.music, onStatus: () => {}, onFail: failed });
   const ready = setInterval(() => { bar(); if (E.snapshot() || pieces.first && !pieces.waiting && E.pictureShowing()) { clearInterval(ready); started = true; bar(); busyUntil = 0; } }, 200);
 }
 

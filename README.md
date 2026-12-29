@@ -25,6 +25,7 @@ In this game a left click looks, walks, or uses what is in hand, and a right cli
 | `site/js/setup.js`, `store.js`, `hub.js` | Each player's own saves, and the hub's messages |
 | `site/js/scan-core.js`, `speech.js`, `controls.mjs` | Switch scanning and speech, shared with Scree! |
 | `site/scummvm.js`, `.wasm` | The engine, built with both patches |
+| `site/data/` | ScummVM's own files, without the ones this game never uses (menu translations, on-screen keyboards, help, shaders), which the engine would otherwise download at every first start |
 | `patches/` | Changes to ScummVM's Sky engine, under its licence |
 
 ## Build and test
