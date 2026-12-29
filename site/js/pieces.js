@@ -3,9 +3,9 @@
 (function () {
   'use strict';
   const FILE = 'data/games/sky-cd/sky.dsk', SIZE = 72429382, PIECE = 5242880, STORE = 'bass-cd-1', WASM = 11014502, TRIES = 7;
-  const real = window.fetch.bind(window), url = new URL(FILE, new URL('./', location.href)).href, going = new Map(), store = 'caches' in window ? caches.open(STORE).catch(() => null) : Promise.resolve(null);
+  const real = window.fetch.bind(window), url = new URL(FILE, new URL('./', location.href)).href, going = new Map(), held = new Map(), store = 'caches' in window ? caches.open(STORE).catch(() => null) : Promise.resolve(null);
   // waiting: when the engine began waiting for a piece, or 0. first: the first piece has arrived. part: 0 to 1, for the first loading bar.
-  const state = window.bassPieces = { waiting: 0, first: false, engine: 0, piece: 0, get part() { return Math.min(1, .4 * this.engine + .6 * this.piece); }, failed: false, keepAll };
+  const state = window.bassPieces = { waiting: 0, first: false, engine: 0, piece: 0, get part() { return Math.min(1, .4 * this.engine + .6 * this.piece); }, failed: false, keepAll, prepare, program };
   const key = (a, b) => `${url}?bytes=${a}-${b}`;
   async function download(a, b, progress, signal) {
     for (let t = 1; ; t++) try {
@@ -17,7 +17,7 @@
   }
   // One piece: from the device, from a download already going, or from the network.
   function piece(a, b, progress, signal) {
-    const k = key(a, b); if (going.has(k)) return going.get(k);
+    const k = key(a, b); if (held.has(k)) { const p = held.get(k); held.delete(k); return p; } if (going.has(k)) return going.get(k);
     const p = (async () => {
       const c = await store, had = await c?.match(k).catch(() => null);
       if (had) { const blob = await had.blob(); if (blob.size === b - a + 1) return { blob, kept: true }; }
@@ -37,10 +37,25 @@
     } catch (e) { state.failed = true; throw e; } finally { state.waiting = 0; }
   };
   // The engine program itself, counted for the loading bar as it streams in.
-  state.countEngine = r => {
-    if (!r.ok || !r.body) return r; let n = 0;
-    return new Response(r.body.pipeThrough(new TransformStream({ transform(v, c) { n += v.length; state.engine = Math.min(1, n / WASM); c.enqueue(v); }, flush() { state.engine = 1; } })), { status: r.status, headers: { 'Content-Type': 'application/wasm' } });
+  // It is taken from the network as fast as it comes, even before the engine is ready to read it.
+  const countEngine = r => {
+    if (!r.ok) throw Error(`status ${r.status}`); if (!r.body) return r; let n = 0;
+    return new Response(r.body.pipeThrough(new TransformStream({ transform(v, c) { n += v.length; state.engine = Math.min(1, n / WASM); c.enqueue(v); }, flush() { state.engine = 1; } }, undefined, { highWaterMark: Infinity })), { status: r.status, headers: { 'Content-Type': 'application/wasm' } });
   };
+  const fetchProgram = () => real('scummvm.wasm', { credentials: 'same-origin' }).then(countEngine);
+  let early = null, prepared = new Set();
+  // The engine program for the engine's own request: the early download if there is one, or a new one.
+  function program() { const p = early; early = null; return p ? p.catch(fetchProgram) : fetchProgram(); }
+  // Downloads what the game needs first, all at once: the engine and the first piece, and the piece Carry on needs.
+  // The title screen calls this too, for a head start, but not on a data-saving connection. If it fails, the game asks again itself.
+  function prepare(carryOn, title) {
+    if (title && navigator.connection?.saveData) return;
+    if (!prepared.has('program')) { prepared.add('program'); early = fetchProgram(); early.catch(() => {}); real('scummvm.js').then(r => r.blob()).catch(() => {}); }
+    for (const i of carryOn ? [0, 10] : [0]) {
+      if (prepared.has(i)) continue; prepared.add(i); const a = i * PIECE, b = a + PIECE - 1, k = key(a, b);
+      const p = piece(a, b, i ? null : n => { state.piece = Math.max(state.piece, n); }); held.set(k, p); p.catch(() => { if (held.get(k) === p) held.delete(k); });
+    }
+  }
   // Once the opening film has begun, the rest is fetched quietly, one piece at a time, stopping whenever the game needs another.
   // Piece 10 comes early because Carry on needs it. Not on a data-saving connection.
   const FIRST = [0, 1, 10], order = [...FIRST, ...[...Array(Math.ceil(SIZE / PIECE)).keys()].filter(n => !FIRST.includes(n))], pause = ms => new Promise(ok => setTimeout(ok, ms));

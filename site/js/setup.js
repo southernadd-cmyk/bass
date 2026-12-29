@@ -19,7 +19,7 @@
   const pieces = window.bassPieces;
   window.fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input, base), path = url.pathname.replace(/\/{2,}/g, '/');
-    if (url.origin !== base.origin || !path.startsWith('/data/')) return /\/scummvm\.wasm$/.test(path) ? real(input, init).then(pieces.countEngine) : real(input, init);
+    if (url.origin !== base.origin || !path.startsWith('/data/')) return /\/scummvm\.wasm$/.test(path) ? pieces.program() : real(input, init);
     const to = new URL(path.slice(1) + url.search, base);
     if (/\/sky\.dsk$/.test(path)) { const range = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined)).get('Range'); if (/^bytes=\d+-\d+$/.test(range || '')) return pieces.serve(range); }
     return real(input instanceof Request ? new Request(to, input) : to.href, init);
