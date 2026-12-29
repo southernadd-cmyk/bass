@@ -11,6 +11,11 @@ export const snapshot = () => { const s = window.__skyHotspots; return s && Arra
 export function start({ load, music, onStatus, onFail }) {
   const args = `--path=/data/games/sky-cd --language=en --subtitles --speech-volume=255 --sfx-volume=170 --music-volume=${music} ${load ? '--save-slot=0 ' : ''}sky:sky`;
   history.replaceState(null, '', `${location.pathname}${location.search}#${encodeURI(args)}`);
+  // This web edition plays the original score through ScummVM's software synthesis.
+  // Its Web MIDI probe otherwise awaits a SysEx hardware permission indefinitely in some
+  // hub iframes, before reading the first scene. An empty hardware device list selects
+  // the existing software fallback, without changing any volume or speech settings.
+  window.midiOutputMap = new Map();
   window.Module = {
     canvas, preRun: [], postRun: [], print: (...a) => console.log(...a), printErr: (...a) => console.warn(...a),
     setStatus: t => t && onStatus(t), onRuntimeInitialized() {
