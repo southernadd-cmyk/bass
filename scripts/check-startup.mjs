@@ -69,6 +69,9 @@ try {
   await rung.click();
   await game.getByRole('button',{name:'Use, take or talk',exact:true}).click();
   await room.waitFor({timeout:20000});
+  // Room controls can return while Foster is walking to the item. Wait for the
+  // actual engine state to remove the rung, rather than sampling a transition.
+  await rung.waitFor({state:'detached',timeout:20000});
   assert.equal(await rung.count(),0,'real rung removed after taking it');
   console.log('PASS real engine: Hub iframe, unresolved MIDI permission avoided, opening skipped and rung collected in '+Math.round((Date.now()-started)/1000)+'s');
 } catch(err) {
