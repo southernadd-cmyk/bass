@@ -25,3 +25,23 @@ jobs:
       - run: npx playwright install --with-deps chromium --only-shell
       - run: node scripts/check-announcer.mjs
       - run: node scripts/check-reflow.mjs
+  real-engine-startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Cache verified CD download
+        uses: actions/cache@v4
+        with:
+          path: .asset-cache
+          key: bass-cd-assets-${{ hashFiles('assets.lock.json') }}
+      - run: python scripts/build.py
+      - run: npm install --no-package-lock --no-save playwright@1.56.1
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: node scripts/check-startup.mjs
