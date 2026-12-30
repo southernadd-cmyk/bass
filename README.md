@@ -1,10 +1,10 @@
 # Beneath a Steel Sky for one or two switches
 
-Revolution Software's 1994 adventure, in its original CD edition with voices, playable in a browser with one switch, two switches, touch or a mouse. It runs on ScummVM and works on its own or in the [Switch Game Hub](https://southernadd-cmyk.github.io/switch/).
+Revolution Software's 1994 adventure, in its original CD edition with voices, playable in a browser with one switch, two switches, touch or a mouse. It runs on ScummVM and works [on its own](https://southernadd-cmyk.github.io/bass/) or in the [Switch Game Hub](https://southernadd-cmyk.github.io/switch/). This adaptation is in development; Revolution's original game and voices are preserved.
 
 ## How it plays
 
-The picture is on the left and the choices are beside it. With one switch and Auto Scan on, the highlight moves by itself: Enter chooses, and Space pauses or resumes the scan. Space moves to the next choice in two-switch mode, or when Auto Scan is off. The hub's switch, speech and display settings are used when it is opened from there.
+Escape Union City with Foster and his robotic companion Joey. Explore rooms, inspect objects, use items together, speak to characters and solve the original point-and-click puzzles. The picture and a separate list of choices share the screen; the interface exposes the original game actions as scannable choices.
 
 - **Things in the picture** are listed by name. Choose one, then use it, look at it, or use something you carry on it.
 - **Things I carry** opens the game's strip of items.
@@ -13,6 +13,18 @@ The picture is on the left and the choices are beside it. With one switch and Au
 - **Saving**: the game saves by itself every few seconds. Save keeps a moment, and Go back returns to a saved or earlier one, including after Foster dies.
 
 In this game a left click looks, walks, or uses what is in hand, and a right click acts. The mouse works on the picture as it always did.
+
+## Switch access, settings and progress
+
+| Mode | Controls |
+| --- | --- |
+| One switch / Auto scan | Wait for the highlight, then press your switch to choose. Use a switch configured as Select. |
+| Two switches | Next switch moves the highlight; Select switch chooses. Holding Next to go backwards is optional. |
+| Pointer / touch | Choose from the list or interact with the picture. |
+
+If a scan is parked, the selection switch resumes it before making a choice. The optional Pause switch can brake scanning when enabled. The Hub's supported scan, speech and display preferences are used when launched from there; use Hub calibration to configure the Select role for single-switch play. The original voiced dialogue and subtitles remain available, and the scanning interface has its own spoken labels. The first launch downloads the game assets in pieces and caches them locally; give the loading screen time to finish. The music uses ScummVM's software synthesiser without requiring a MIDI device permission.
+
+The adaptation advertises 20 optional Hub achievements based on original gameplay. When launched from a Hub profile, save slots and ScummVM's save files are scoped to that profile; standalone saves remain independent. From the game menu, choose **Exit game** and confirm to save and return to the Hub. These are local browser saves, not online accounts, and clearing browser storage can remove progress. The [Hub accessibility guide](https://github.com/southernadd-cmyk/switch/blob/main/accessibility.md) explains the shared control and save conventions. Browser tests use keyboard-equivalent switch presses; this documentation update does not establish physical-device access or WCAG conformance.
 
 ## Files
 
