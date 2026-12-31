@@ -33,6 +33,7 @@ The adaptation advertises 20 optional Hub achievements based on original gamepla
 |---|---|
 | `site/js/game.mjs` | The choices, and following the game |
 | `site/js/engine.mjs` | Starting ScummVM, clicks, and save files |
+| `site/js/dialogue.mjs` | Recent observed subtitle history, with up to 12 lines read one at a time |
 | `site/js/pieces.js` | Downloads the big game file in pieces, and keeps them on the device |
 | `site/js/awards.mjs` | Achievements for the hub, listed in `site/hub.config.json` |
 | `site/js/setup.js`, `store.js`, `hub.js` | Each player's own saves, and the hub's messages |
@@ -46,8 +47,12 @@ The adaptation advertises 20 optional Hub achievements based on original gamepla
 ```sh
 python scripts/build.py      # makes _site; downloads the CD game, checked against assets.lock.json
 node scripts/check.mjs       # checks _site
+node scripts/check-moments.mjs # checks contextual save labels
+node scripts/check-dialogue.mjs # checks bounded, observed subtitle history
 node tools/serve.mjs 8162    # serves site/ with the CD files in .asset-cache/cd
 ```
+
+The switch-guidance workflow also runs `node scripts/check-moments-browser.mjs`, which exercises the real wrapper with a simulated engine boundary, including save review and dialogue replay. This does not replace playtesting the original game engine or physical switches.
 
 The "Build the engine" workflow builds ScummVM from commit `0f7a44f1061b19842f1dfcf5a4afbea7d39a087f` of [chkuendig/scummvm](https://github.com/chkuendig/scummvm) with both patches. `sky-words-and-saves-a11y.patch` adds the words of speech and conversation choices, and saves when the page asks.
 
