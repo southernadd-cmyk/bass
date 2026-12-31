@@ -13,11 +13,22 @@ export function momentContext(scene, choice, at, place) {
   const action = choice?.place === place && choice.at <= at && choice.at >= scene.since && choice.at >= at - 120000 ? short(choice.label, 56) : '';
   return { ...(landmarks.length ? { landmarks } : {}), ...(action ? { action } : {}) };
 }
-export function momentWords(slot, index, when) {
+// A kept ID names a single file in the engine's save store. If old metadata
+// refers to that ID more than once, only its latest metadata is truthful.
+export function distinctMoments(list) {
+  const newest = new Map();
+  for (const slot of list) {
+    const prior = newest.get(slot.id);
+    if (!prior || slot.at >= prior.at) newest.set(slot.id, slot);
+  }
+  return [...newest.values()];
+}
+export function momentWords(slot, index, when, total = 1) {
   const type = slot.own ? 'My save' : index ? 'Go back further' : 'Go back';
   const landmarks = Array.isArray(slot.landmarks) ? landmarksFor(slot.landmarks.map(name => ({ name }))) : [];
   const where = landmarks.length ? `near ${landmarks.join(' and ')}` : slot.id === 'before' ? 'before starting a new game' : Number.isInteger(slot.place) ? `place ${slot.place}` : '';
   const label = where ? `${type}: ${where}` : type;
-  const action = short(slot.action, 56), note = action ? `${when}. Last choice: ${action}.` : when;
+  const time = total > 1 ? `Moment ${index + 1} of ${total}. ${when}` : when;
+  const action = short(slot.action, 56), note = action ? `${time}. Last choice: ${action}.` : time;
   return { label, note, speak: `${label}. ${note}`, ariaLabel: `${label}. ${note}` };
 }
