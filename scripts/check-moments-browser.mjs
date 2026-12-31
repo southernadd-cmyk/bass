@@ -26,7 +26,13 @@ try {
     if (!file.startsWith(root + '/')) return route.abort();
     try { if (!(await stat(file)).isFile()) return route.abort(); await route.fulfill({body:await readFile(file),contentType:mime[extname(file)] || 'application/octet-stream'}); } catch (e) { if(e.code==='ENOENT') await route.abort(); else throw e; }
   });
-  await p.addInitScript(()=>localStorage.setItem('bass-prefs', JSON.stringify({game:{music:0,largeText:false},voice:{enabled:false},scan:{mode:'manual',filter:50,interval:1000,parking:'off'}})));
+  await p.addInitScript(()=>{
+    const auto = !!sessionStorage.getItem('auto-test');
+    window.heard = [];
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>[], cancel(){}, speak(u){window.heard.push(u.text); setTimeout(()=>u.onend?.(),10);}}});
+    localStorage.setItem('bass-prefs', JSON.stringify({game:{music:0,largeText:false},voice:{enabled:auto},scan:{mode:auto?'auto':'manual',filter:50,interval:1000,parking:'off',wait:true}}));
+  });
   const press = async key => {await p.keyboard.press(key);await p.waitForTimeout(85);};
   const choose = async id => {
     for (let n=0;n<12;n++) {
@@ -53,4 +59,51 @@ try {
   await choose('back'); await p.locator('#menu [data-id=resume]').waitFor(); await choose('resume');
   await p.locator('#menu [data-id=walk]').waitFor();
   console.log('PASS actual entry point: switch-operated look, manual save, named Go back moment and return');
+  await choose('menu');
+  assert.equal(await p.locator('[data-id=dialogue]').count(),0);
+  const speak = async (saidCount, said) => {
+    await p.evaluate(({saidCount,said})=>Object.assign(window.__skyHotspots,{talking:true,saidCount,said}),{saidCount,said});
+    await p.waitForFunction(text=>document.getElementById('said').textContent===text,said);
+  };
+  await speak(1,'A small clue.');
+  await speak(2,'Another clue.');
+  await p.evaluate(()=>{window.__skyHotspots.talking=false;});
+  await p.locator('#said').waitFor({state:'hidden'});
+  await choose('dialogue');
+  assert.equal(await p.locator('#text').innerText(),'Another clue.');
+  assert.equal(await p.locator('#announcer').innerText(),'Another clue.');
+  await choose('older');
+  assert.equal(await p.locator('#text').innerText(),'A small clue.');
+  assert.equal(await p.locator('[data-id=older]').count(),0);
+  await choose('newer'); await choose('again');
+  assert.equal(await p.locator('#announcer').innerText(),'Another clue.');
+  await choose('back'); await choose('resume');
+  await p.evaluate(()=>{window.__skyHotspots.mode=5;});
+  await p.locator('[data-id=s801]').waitFor();
+  await choose('dialogue');
+  assert.equal(await p.locator('#text').innerText(),'Another clue.');
+  await choose('back'); await p.locator('[data-id=s801]').waitFor();
+  assert.equal(await p.evaluate(()=>window.__skyHotspots.mode),5);
+  console.log('PASS dialogue replay, history navigation and safe return to unanswered choices');
+  // New session, automatic scanning, no Next switch, simulated browser speech.
+  await p.setViewportSize({width:390,height:780});
+  await p.evaluate(()=>sessionStorage.setItem('auto-test','1'));
+  await p.reload({waitUntil:'domcontentloaded'});
+  const select = async id => {
+    await p.locator('#menu [data-id='+id+'].sel').waitFor({timeout:15000});
+    await press('Enter');
+  };
+  await select('new');
+  if (await p.locator('[data-id=yes]').count()) await select('yes');
+  await p.locator('[data-id=walk]').waitFor();
+  await p.evaluate(()=>{window.__skyHotspots.mode=5;});
+  await p.locator('[data-id=s801]').waitFor();
+  assert.equal(await p.locator('[data-id=dialogue]').count(),0);
+  await speak(1,'One switch clue.');
+  await p.evaluate(()=>{window.__skyHotspots.talking=false;});
+  await select('dialogue');
+  assert.equal(await p.evaluate(()=>window.heard.at(-1)),'One switch clue.');
+  await select('back');
+  await p.locator('[data-id=s801]').waitFor();
+  console.log('PASS fresh history, automatic scanning and synthetic speech');
 } finally {await browser.close();}
