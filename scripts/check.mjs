@@ -13,4 +13,5 @@ assert.equal(Number(/SIZE = (\d+)/.exec(read('js/pieces.js'))[1]), read('data/ga
 await import('./check-aim.mjs');
 await import('./check-awards.mjs');
 await import('./check-controls.mjs');
+await import('./check-moments.mjs');
 console.log('PASS: engine, scripts, file indexes, CD files, licences and hub description.');

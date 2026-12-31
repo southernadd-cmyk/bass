@@ -12,6 +12,7 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/check-controls.mjs
+      - run: node scripts/check-moments.mjs
       - run: node --check site/js/game.mjs
   choice-reflow:
     runs-on: ubuntu-24.04
@@ -25,6 +26,7 @@ jobs:
       - run: npx playwright install --with-deps chromium --only-shell
       - run: node scripts/check-announcer.mjs
       - run: node scripts/check-reflow.mjs
+      - run: node scripts/check-moments-browser.mjs
   real-engine-startup:
     runs-on: ubuntu-24.04
     timeout-minutes: 12

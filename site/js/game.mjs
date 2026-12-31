@@ -3,11 +3,12 @@ import * as E from './engine.mjs';
 import { aim, BUTTONS, walkSpots } from './aim.mjs';
 import { watch } from './awards.mjs';
 import { helpLine, lessonLine, modeNote } from './controls.mjs';
+import { landmarksFor, momentContext, momentWords } from './moments.mjs';
 const $ = id => document.getElementById(id), store = window.bassStore;
 const saved = store.read('prefs') || {}, prefs = { music: 160, largeText: false, highContrast: false, highlight: 'yellow', lettering: 'game', ...saved.game };
 const scanPrefs = { ...ScanCore.defaultPrefs(), ...saved.scan }, voice = { enabled: true, voiceName: null, voiceIndex: 0, rate: 1, pitch: 1, volume: 1, ...saved.voice };
 const COLOURS = { yellow: '#ffd84d', cyan: '#5fe9ff', white: '#ffffff', pink: '#ff9ad5' };
-const slots = { started: false, list: [], ...store.read('slots') }; // list: {id, at, place, own}
+const slots = { started: false, list: [], ...store.read('slots') }; // list: {id, at, place, own, landmarks?, action?}
 const savePrefs = () => store.write('prefs', { game: prefs, scan: scanPrefs, voice }), saveSlots = () => store.write('slots', slots);
 const hasAwards = new Set(); let award = null; // award: the one just earned, shown for a while in place of the switch reminder
 let view = null, touch = false, busyUntil = 0, display = {};
@@ -64,7 +65,7 @@ function draw() {
   if (view.quiet) for (const i of view.shown) i.quiet = true;
   $('title').textContent = view.title; $('text').textContent = view.text || '';
   $('menu').replaceChildren(...view.shown.map(i => {
-    const b = document.createElement('button'); b.type = 'button'; b.tabIndex = -1; b.dataset.id = i.id; b.setAttribute('aria-label', i.label);
+    const b = document.createElement('button'); b.type = 'button'; b.tabIndex = -1; b.dataset.id = i.id; b.setAttribute('aria-label', i.ariaLabel || i.label);
     const l = document.createElement('b'); l.textContent = i.label; b.append(l);
     if (i.note) { const n = document.createElement('small'); n.textContent = i.note; b.append(n); }
     if (i.line) { const c = document.createElement('canvas'); c.width = i.line.w * 3; c.height = i.line.h * 3; E.crop(i.line, c); b.append(c); }
@@ -97,10 +98,11 @@ const isLoading = () => !started || !!pieces.waiting && Date.now() - pieces.wait
 const kind = () => { const s = E.snapshot(); return isLoading() ? 'loading' : !s || !s.items.length ? 'busy' : isDead(s) ? 'dead' : s.mode === 5 ? 'talk' : 'play'; };
 
 // Runs something in the game. The highlight waits, so that it does not talk over what happens.
-let missed = false, keep = null; // keep: where the highlight returns to, after a button is pressed
-async function doing(text, f, { rest = 1600, now = '' } = {}) {
+let missed = false, keep = null, lastChoice = null; // keep: where the highlight returns to, after a button is pressed
+async function doing(text, f, { rest = 1600, now = '', choice = '' } = {}) {
+  const place = E.snapshot()?.screen;
   busyUntil = Infinity; speech.cancel(); open({ name: 'doing', title: text, text: now, quiet: true, items: () => [] });
-  missed = false; try { await f(); } catch (e) { console.warn(e); }
+  missed = false; try { await f(); if (choice && !missed && Number.isInteger(place)) lastChoice = { place, label: choice, at: Date.now() }; } catch (e) { console.warn(e); }
   if (missed) { busyUntil = 0; return note('Not there now', 'It has moved or is hidden. Try again.', resume); }
   busyUntil = Date.now() + rest;
 }
@@ -121,8 +123,8 @@ const press = i => { keep = { id: `t${i.id}`, page: view.page }; doing(i.label, 
 function thing(i) {
   const rect = rectOf(i.id), here = () => thing(i);
   open({ name: 'thing', title: i.label, items: () => [
-    { id: 'act', label: isWay(i.name) ? 'Go or open' : 'Use, take or talk', rect, activate: () => doing(i.label, () => clickOn(i.id, E.ACT), { now: isWay(i.name) ? 'Foster is going there.' : 'Foster is trying it.' }) },
-    { id: 'look', label: 'Look at it', rect, activate: () => doing(i.label, () => clickOn(i.id, E.LOOK), { now: 'Foster is taking a look.' }) },
+    { id: 'act', label: isWay(i.name) ? 'Go or open' : 'Use, take or talk', rect, activate: () => doing(i.label, () => clickOn(i.id, E.ACT), { now: isWay(i.name) ? 'Foster is going there.' : 'Foster is trying it.', choice: `${isWay(i.name) ? 'Go or open' : 'Use, take or talk'}: ${i.label}` }) },
+    { id: 'look', label: 'Look at it', rect, activate: () => doing(i.label, () => clickOn(i.id, E.LOOK), { now: 'Foster is taking a look.', choice: `Look at ${i.label}` }) },
     { id: 'with', label: 'Use something I carry on it', rect, activate: () => carry({ on: i, from: here }) },
     back(root, `t${i.id}`),
   ] });
@@ -133,14 +135,14 @@ async function carry({ on = null, from = root } = {}) {
   if (!E.stripOpen(E.snapshot())) { busyUntil = 0; return root(); }
   const list = () => named(E.carried(E.snapshot())), use = (item, target) => doing(`${item.label} on ${target.label}`, async () => {
     if (!await clickOn(item.id, E.ACT)) return; await new Promise(r => setTimeout(r, 500)); await clickOn(target.id, E.LOOK);
-  }, { now: 'Foster is trying it.' });
+  }, { now: 'Foster is trying it.', choice: `Use ${item.label} on ${target.label}` });
   const targets = item => open({ name: 'on', title: `Use ${item.label} on`, items: () => [
     ...list().filter(i => i.id !== item.id).map(i => ({ id: `c${i.id}`, label: i.label, note: 'I carry this', rect: rectOf(i.id), activate: () => use(item, i) })),
     ...things().map(i => ({ id: `t${i.id}`, label: i.label, rect: rectOf(i.id), activate: () => use(item, i) })), back(() => show()),
   ] });
   const one = item => open({ name: 'item', title: item.label, items: () => [
     { id: 'use', label: 'Use it on something', rect: rectOf(item.id), activate: () => targets(item) },
-    { id: 'look', label: 'Look at it', rect: rectOf(item.id), activate: () => doing(item.label, () => clickOn(item.id, E.LOOK), { rest: 2500, now: 'Foster is taking a look.' }) }, back(() => show(`c${item.id}`)),
+    { id: 'look', label: 'Look at it', rect: rectOf(item.id), activate: () => doing(item.label, () => clickOn(item.id, E.LOOK), { rest: 2500, now: 'Foster is taking a look.', choice: `Look at ${item.label}` }) }, back(() => show(`c${item.id}`)),
   ] });
   const show = keepId => open({ name: 'carry', title: on ? `Use what on ${on.label}?` : 'Things I carry', items: () => [
     ...list().map(i => ({ id: `c${i.id}`, label: i.label, rect: rectOf(i.id), activate: () => on ? use(i, on) : one(i) })),
@@ -190,7 +192,17 @@ const dead = () => open({ name: 'dead', live: true, title: 'That went badly', te
 /* ---- saving and going back ---- */
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'less than a minute ago' : m === 1 ? '1 minute ago' : m < 60 ? `${m} minutes ago` : m < 1440 ? `${Math.round(m / 60)} hours ago` : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }); };
 const MOMENTS = 8, OWN = 5;
-let lastAuto = 0, lastKept = 0, lastPlace = null;
+let lastAuto = 0, lastKept = 0, lastPlace = null, momentScene = null;
+// Do not label a save from a scene entered after the engine wrote it. The
+// moment must have been observed before the autosave timestamp. Unknown or
+// legacy moments keep their old elapsed-time and place fallback.
+function observeMomentScene() {
+  const s = E.snapshot();
+  if (kind() !== 'play' || !Number.isInteger(s?.screen)) { momentScene = null; return; }
+  const place = s.screen, landmarks = landmarksFor(things());
+  if (momentScene?.place !== place) momentScene = { place, since: Date.now(), landmarks };
+  else if (!momentScene.landmarks.length && landmarks.length) momentScene = { place, since: Date.now(), landmarks };
+}
 // Keeps a copy of the automatic save on reaching a new place, and once a minute.
 function keepMoments() {
   const t = E.autosaveTime(); if (!t || t === lastAuto) return; const first = !lastAuto; lastAuto = t; if (kind() === 'dead') return;
@@ -200,10 +212,11 @@ function keepMoments() {
   put({ place, own: false }); lastPlace = place; lastKept = Date.now();
 }
 function put({ place, own }) {
+  const context = momentContext(momentScene, lastChoice, E.autosaveTime(), place);
   const limit = own ? OWN : MOMENTS, same = slots.list.filter(s => s.own === own).sort((a, b) => a.at - b.at), id = same.length >= limit ? same[0].id : [...Array(limit)].map((_, i) => `${own ? 'own' : 'auto'}${i}`).find(i => !same.some(s => s.id === i));
-  E.keep(id); slots.list = slots.list.filter(s => s.id !== id).concat({ id, at: Date.now(), place, own }); saveSlots();
+  E.keep(id); slots.list = slots.list.filter(s => s.id !== id).concat({ id, at: Date.now(), place, own, ...context }); saveSlots();
 }
-const goBackItems = n => slots.list.filter(s => E.isKept(s.id)).sort((a, b) => b.at - a.at).slice(0, n).map((s, i) => ({ id: s.id, label: s.own ? 'My save' : i ? 'Go back further' : 'Go back', note: ago(s.at), speak: `${s.own ? 'My save' : i ? 'Go back further' : 'Go back'}, ${ago(s.at)}`, activate: () => doing('Going back', async () => { await E.useKept(s.id); restart(true); }, { rest: 1e6 }) }));
+const goBackItems = n => slots.list.filter(s => E.isKept(s.id)).sort((a, b) => b.at - a.at).slice(0, n).map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at)), activate: () => doing('Going back', async () => { await E.useKept(s.id); restart(true); }, { rest: 1e6 }) }));
 function restart(load) { try { sessionStorage.setItem('bass-start', load ? 'load' : 'new'); } catch { /* the title screen opens instead */ } location.hash = ''; location.reload(); }
 function saveNow() {
   return doing('Saving', async () => {
@@ -272,7 +285,7 @@ function listen() {
 setInterval(() => {
   if (!E.isRunning() || view.name === 'fail') return; if (pieces.failed) return failed('The game could not be downloaded.'); bar(); if (started) pieces.keepAll();
   if (store.canSave && Date.now() - asked > E.AUTOSAVE_SECONDS * 1000) { asked = Date.now(); E.askForSave(); }
-  if (store.canSave) try { keepMoments(); } catch (e) { console.warn(e); }
+  if (store.canSave) try { observeMomentScene(); keepMoments(); } catch (e) { console.warn(e); }
   mark();
   listen();
   const k = kind(), sig = picture(k);
