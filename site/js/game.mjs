@@ -1,4 +1,5 @@
 // Beneath a Steel Sky for one or two switches: the choices beside the picture.
+import { dialogueHistory } from './dialogue.mjs';
 import * as E from './engine.mjs';
 import { aim, BUTTONS, walkSpots } from './aim.mjs';
 import { watch } from './awards.mjs';
@@ -173,9 +174,27 @@ function spot(q, from) {
   ] });
 }
 /* ---- conversation, scenes, and dying ---- */
+const dialogue = dialogueHistory();
+function repeatItem(done) {
+  return dialogue.available ? [{ id: 'dialogue', label: 'Repeat last line', tail: true,
+    activate: () => review(dialogue.snapshot(), 0, done) }] : [];
+}
+// Hold a stable page even if more dialogue arrives while reading.
+function review(lines, index, done) {
+  const read = n => review(lines, n, done), text = lines[index];
+  const title = index === 0 ? 'Last line' : 'Earlier dialogue';
+  const page = title + ' (' + (index + 1) + ' of ' + lines.length + ')';
+  const defer = talking;
+  open({ name: 'dialogue', title: page, text, say: defer ? null : text, deferred: defer, items: () => [
+    { id: 'again', label: 'Read again', activate: () => read(index) },
+    ...(index + 1 < lines.length ? [{ id: 'older', label: 'Earlier line', activate: () => read(index + 1) }] : []),
+    ...(index > 0 ? [{ id: 'newer', label: 'Later line', activate: () => read(index - 1) }] : []),
+    back(done),
+  ] });
+}
 function talk() {
   const lines = E.scene(E.snapshot());
-  open({ name: 'talk', live: true, title: 'What do you say?', items: () => lines.map((i, n) => ({ id: `s${i.id}`, label: i.name.trim() || `Line ${n + 1}`, line: i.name.trim() ? null : { x: 0, y: i.y, w: 200, h: i.h }, rect: () => i, activate: () => doing('…', () => clickOn(i.id, E.LOOK), { rest: 900 }) })) }, { say: `What do you say? ${lines.length} choices.` });
+  open({ name: 'talk', live: true, title: 'What do you say?', items: () => [...lines.map((i, n) => ({ id: `s${i.id}`, label: i.name.trim() || `Line ${n + 1}`, line: i.name.trim() ? null : { x: 0, y: i.y, w: 200, h: i.h }, rect: () => i, activate: () => doing('…', () => clickOn(i.id, E.LOOK), { rest: 900 }) })), ...repeatItem(resume)] }, { say: `What do you say? ${lines.length} choices.` });
 }
 const busy = () => open({ name: 'busy', live: true, title: 'Watch and listen', quiet: true, items: () => [
   { id: 'line', label: 'Skip this line', activate: E.skipLine }, { id: 'scene', label: 'Skip this scene', note: 'Works in the opening film', activate: E.skipScene }, { id: 'menu', label: 'Menu', activate: () => menu() } ] });
@@ -231,6 +250,7 @@ const leaveGame = () => sure('Exit the game?', () => doing('Saving and closing',
 const resume = () => { busyUntil = 0; const k = keep; keep = null; if (k && kind() === 'play') return root(k.id, k.page); ({ play: root, talk, dead, busy, loading })[kind()](); };
 const menu = keepId => open({ name: 'menu', title: 'Menu', items: () => [
   { id: 'resume', label: 'Back to the game', activate: resume }, ...(store.canSave ? [{ id: 'save', label: 'Save', activate: saveNow }] : []),
+  ...repeatItem(() => menu('dialogue')),
   { id: 'goback', label: 'Go back', note: 'To an earlier moment', activate: () => open({ name: 'goback', title: 'Go back to when?', items: () => [...goBackItems(13), back(menu, 'goback')] }) },
   { id: 'how', label: 'How to play', activate: () => how(() => menu('how')) }, { id: 'set', label: 'Settings', activate: () => settings(() => menu('set')) }, ...exitItem(),
 ] }, { keepId: typeof keepId === 'string' ? keepId : null });
@@ -277,9 +297,15 @@ let was = '', since = 0, asked = 0;
 // With the newer engine the page knows when a voice is speaking and what it says: the words are shown large, and the highlight waits.
 function listen() {
   const s = E.snapshot(), now = !!s?.talking, t = Date.now(); if (now) { $('said').textContent = s.said || ''; quietSince = t; }
+  const hadLines = dialogue.available;
+  dialogue.observe(s, !document.hidden);
+  if (!hadLines && dialogue.available && ['talk', 'menu'].includes(view.name)) refresh();
   if (now === talking || !now && t - quietSince < 700) return; talking = now; $('said').hidden = !now; // a short gap between two lines does not count
   if (now) { speech.cancel(); scan.hold(); return; }
   const item = scan.state.items[scan.state.index], go = () => { if (!talking) scan.release(); };
+  if (view.name === 'dialogue' && view.deferred) {
+    view.deferred = false; owed = false; speech.speak(view.text, go); return;
+  }
   if (owed && item && !item.quiet) { owed = false; speech.speak(item.speak || item.label, go); } else go();
 }
 setInterval(() => {

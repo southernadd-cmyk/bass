@@ -13,6 +13,7 @@ jobs:
           node-version: '22'
       - run: node scripts/check-controls.mjs
       - run: node scripts/check-moments.mjs
+      - run: node scripts/check-dialogue.mjs
       - run: node --check site/js/game.mjs
   choice-reflow:
     runs-on: ubuntu-24.04
