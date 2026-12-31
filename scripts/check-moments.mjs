@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { landmarksFor, momentContext, momentWords } from '../site/js/moments.mjs';
+import { landmarksFor, momentContext, momentWords, distinctMoments } from '../site/js/moments.mjs';
 const landmarks = landmarksFor([{ name: 'Control panel' }, { name: ' Control panel ' }, { name: 'Number 1', button: true }, { name: 'Metal door' }, {name:'Rung'}]);
 assert.deepEqual(landmarks, ['Control panel', 'Metal door']);
 const scene = { place: 2, since: 100, landmarks }, choice = { place: 2, at: 200, label: 'Look at Control panel' };
@@ -17,4 +17,15 @@ assert.match(named.speak, /Control panel and Metal door.*2 minutes ago.*Last cho
 assert.equal(momentWords({ own: false, place: 17 }, 0, '1 minute ago').label, 'Go back: place 17');
 assert.equal(momentWords({ id: 'before', own: true, place: null }, 2, 'just now').label, 'My save: before starting a new game');
 assert.equal(momentWords({ own: false, place: null }, 1, 'just now').label, 'Go back further');
-console.log('PASS save labels, recorded choices, stable scene guards and legacy saves');
+const oldBefore = { id: 'before', own: true, at: 1, place: null };
+const newBefore = { ...oldBefore, at: 4 };
+const firstAuto = { id: 'auto0', at: 2, own: false, place: 0 };
+const secondAuto = { id: 'auto1', at: 3, own: false, place: 0 };
+assert.deepEqual(distinctMoments([oldBefore, firstAuto, newBefore, secondAuto]), [newBefore, firstAuto, secondAuto], 'only repeated metadata for the same kept file is replaced');
+assert.deepEqual(distinctMoments([newBefore, oldBefore]), [newBefore], 'a later array entry must not replace newer metadata');
+const a = momentWords(firstAuto, 1, '1 minute ago', 3), b = momentWords(secondAuto, 2, '1 minute ago', 3);
+assert.equal(a.label, b.label);
+assert.notEqual(a.note, b.note);
+assert.notEqual(a.ariaLabel, b.ariaLabel);
+assert.match(a.ariaLabel, /Moment 2 of 3\. 1 minute ago/);
+console.log('PASS save labels, distinct same-minute moments, duplicate metadata for one file, recorded choices, scene guards and legacy saves');

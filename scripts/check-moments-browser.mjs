@@ -59,6 +59,44 @@ try {
   await choose('back'); await p.locator('#menu [data-id=resume]').waitFor(); await choose('resume');
   await p.locator('#menu [data-id=walk]').waitFor();
   console.log('PASS actual entry point: switch-operated look, manual save, named Go back moment and return');
+  // Two records of one file used to arise on repeated New game, while separate
+  // automatic files may genuinely be different even with identical time/place.
+  await p.evaluate(() => {
+    const list = bassTest.slots.list, at = Date.now();
+    for (const id of ['before','auto6','auto7']) {
+      FS.writeFile('/home/web_user/kept/' + id + '.sav', new Uint8Array([id === 'auto6' ? 6 : id === 'auto7' ? 7 : 8]));
+      if (id !== 'before') list.push({ id, at, own: false, place: 0 });
+    }
+    list.push({ id: 'before', at: at - 60000, own: true, place: null });
+    list.push({ id: 'before', at, own: true, place: null });
+  });
+  await choose('menu'); await choose('goback');
+  assert.equal(await p.locator('[data-id=before]').count(), 1, 'one real before file gets one choice');
+  const first = p.locator('[data-id=auto6]'), second = p.locator('[data-id=auto7]');
+  assert.equal(await first.count(), 1); assert.equal(await second.count(), 1);
+  assert.notEqual(await first.getAttribute('aria-label'), await second.getAttribute('aria-label'), 'distinct saves in one minute must be distinguishable');
+  assert.deepEqual(await p.evaluate(()=>['auto6','auto7'].map(id=>FS.readFile('/home/web_user/kept/'+id+'.sav')[0])), [6,7]);
+  await choose('back'); await choose('resume');
+  await p.locator('[data-id=t801]').waitFor(); await choose('t801'); await press('Space');
+  assert.equal(await p.locator('#menu .sel').getAttribute('data-id'), 'act');
+  // The real engine signals death using these two hotspots. Inject the signal
+  // while the old action is held down; its release must not do an old action
+  // or choose a rewind. Do not infer death from an arbitrary visual scene.
+  const beforeDeath = await p.evaluate(()=>JSON.parse(JSON.stringify(window.__skyHotspots)));
+  await p.keyboard.down('Enter');
+  await p.evaluate(()=>{window.__skyHotspots={screen:0,mode:0,items:[
+    {id:999,name:'Restore game',x:10,y:10,w:20,h:20},
+    {id:998,name:'Restart',x:30,y:10,w:20,h:20}
+  ]};});
+  await p.keyboard.up('Enter');
+  await p.waitForFunction(()=>document.querySelector('#title').textContent==='That went badly');
+  assert.equal(await p.locator('#menu .sel').count(),0,'death starts at the neutral blank');
+  assert.equal(await p.locator('[data-id=act]').count(),0,'old choice is gone at engine death signal');
+  await press('Space');
+  assert.equal(await p.locator('#menu .sel').count(),1,'next advances the new death menu');
+  await p.evaluate(s=>{window.__skyHotspots=s},beforeDeath);
+  await p.locator('[data-id=walk]').waitFor();
+  console.log('PASS unique rewind records, distinct labels, and death transition with held switch');
   await choose('menu');
   assert.equal(await p.locator('[data-id=dialogue]').count(),0);
   const speak = async (saidCount, said) => {
@@ -87,15 +125,24 @@ try {
   console.log('PASS dialogue replay, history navigation and safe return to unanswered choices');
   // New session, automatic scanning, no Next switch, simulated browser speech.
   await p.setViewportSize({width:390,height:780});
-  await p.evaluate(()=>sessionStorage.setItem('auto-test','1'));
+  await p.evaluate(()=>{
+    // Existing saves can contain duplicate metadata from old New game sessions.
+    const data = JSON.parse(localStorage.getItem('bass-slots'));
+    data.list.push({id:'before',own:true,place:null,at:Date.now()-10000},
+      {id:'before',own:true,place:null,at:Date.now()});
+    localStorage.setItem('bass-slots', JSON.stringify(data));
+    sessionStorage.setItem('auto-test','1');
+  });
   await p.reload({waitUntil:'domcontentloaded'});
   const select = async id => {
     await p.locator('#menu [data-id='+id+'].sel').waitFor({timeout:15000});
     await press('Enter');
   };
+  assert.equal(await p.evaluate(()=>bassTest.slots.list.filter(s=>s.id==='before').length),1);
   await select('new');
   if (await p.locator('[data-id=yes]').count()) await select('yes');
   await p.locator('[data-id=walk]').waitFor();
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('bass-slots')).list.filter(s=>s.id==='before').length),1,'another New game keeps one before record');
   await p.evaluate(()=>{window.__skyHotspots.mode=5;});
   await p.locator('[data-id=s801]').waitFor();
   assert.equal(await p.locator('[data-id=dialogue]').count(),0);

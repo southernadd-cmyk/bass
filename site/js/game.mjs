@@ -4,12 +4,13 @@ import * as E from './engine.mjs';
 import { aim, BUTTONS, walkSpots } from './aim.mjs';
 import { watch } from './awards.mjs';
 import { helpLine, lessonLine, modeNote } from './controls.mjs';
-import { landmarksFor, momentContext, momentWords } from './moments.mjs';
+import { landmarksFor, momentContext, momentWords, distinctMoments } from './moments.mjs';
 const $ = id => document.getElementById(id), store = window.bassStore;
 const saved = store.read('prefs') || {}, prefs = { music: 160, largeText: false, highContrast: false, highlight: 'yellow', lettering: 'game', ...saved.game };
 const scanPrefs = { ...ScanCore.defaultPrefs(), ...saved.scan }, voice = { enabled: true, voiceName: null, voiceIndex: 0, rate: 1, pitch: 1, volume: 1, ...saved.voice };
 const COLOURS = { yellow: '#ffd84d', cyan: '#5fe9ff', white: '#ffffff', pink: '#ff9ad5' };
 const slots = { started: false, list: [], ...store.read('slots') }; // list: {id, at, place, own, landmarks?, action?}
+slots.list = distinctMoments(slots.list);
 const savePrefs = () => store.write('prefs', { game: prefs, scan: scanPrefs, voice }), saveSlots = () => store.write('slots', slots);
 const hasAwards = new Set(); let award = null; // award: the one just earned, shown for a while in place of the switch reminder
 let view = null, touch = false, busyUntil = 0, display = {};
@@ -70,7 +71,7 @@ function draw() {
     const l = document.createElement('b'); l.textContent = i.label; b.append(l);
     if (i.note) { const n = document.createElement('small'); n.textContent = i.note; b.append(n); }
     if (i.line) { const c = document.createElement('canvas'); c.width = i.line.w * 3; c.height = i.line.h * 3; E.crop(i.line, c); b.append(c); }
-    b.addEventListener('click', () => { if (view.shown.includes(i)) i.activate(); }); return b;
+    b.addEventListener('click', () => { if (!followDeath() && view.shown.includes(i)) i.activate(); }); return b;
   }));
 }
 
@@ -97,6 +98,13 @@ const pieces = window.bassPieces;
 let started = false; // the picture has begun
 const isLoading = () => !started || !!pieces.waiting && Date.now() - pieces.waiting > 900;
 const kind = () => { const s = E.snapshot(); return isLoading() ? 'loading' : !s || !s.items.length ? 'busy' : isDead(s) ? 'dead' : s.mode === 5 ? 'talk' : 'play'; };
+// The engine's own Restore game/Restart hotspots are positive evidence of death.
+// Do not guess from cutscenes or sprite positions. Clear any in-flight press
+// before changing a live scene list; it must not select a rewind by accident.
+function followDeath(k = kind()) {
+  if (k !== 'dead' || !['play', 'thing', 'walk', 'grid', 'carry', 'item', 'on', 'talk', 'busy'].includes(view?.name)) return false;
+  scan.clearKeys(); resume(); return true;
+}
 
 // Runs something in the game. The highlight waits, so that it does not talk over what happens.
 let missed = false, keep = null, lastChoice = null; // keep: where the highlight returns to, after a button is pressed
@@ -235,7 +243,10 @@ function put({ place, own }) {
   const limit = own ? OWN : MOMENTS, same = slots.list.filter(s => s.own === own).sort((a, b) => a.at - b.at), id = same.length >= limit ? same[0].id : [...Array(limit)].map((_, i) => `${own ? 'own' : 'auto'}${i}`).find(i => !same.some(s => s.id === i));
   E.keep(id); slots.list = slots.list.filter(s => s.id !== id).concat({ id, at: Date.now(), place, own, ...context }); saveSlots();
 }
-const goBackItems = n => slots.list.filter(s => E.isKept(s.id)).sort((a, b) => b.at - a.at).slice(0, n).map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at)), activate: () => doing('Going back', async () => { await E.useKept(s.id); restart(true); }, { rest: 1e6 }) }));
+const goBackItems = n => {
+  const list = distinctMoments(slots.list).filter(s => E.isKept(s.id)).sort((a, b) => b.at - a.at).slice(0, n);
+  return list.map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at), list.length), activate: () => doing('Going back', async () => { await E.useKept(s.id); restart(true); }, { rest: 1e6 }) }));
+};
 function restart(load) { try { sessionStorage.setItem('bass-start', load ? 'load' : 'new'); } catch { /* the title screen opens instead */ } location.hash = ''; location.reload(); }
 function saveNow() {
   return doing('Saving', async () => {
@@ -286,7 +297,7 @@ function settings(next) {
   ] });
 }
 function begin(load) {
-  $('game').dataset.view = 'play'; if (!load) { slots.list = slots.list.filter(s => s.own); slots.list.push({ id: 'before', at: Date.now(), place: null, own: true }); saveSlots(); }
+  $('game').dataset.view = 'play'; if (!load) { slots.list = slots.list.filter(s => s.own && s.id !== 'before'); slots.list.push({ id: 'before', at: Date.now(), place: null, own: true }); saveSlots(); }
   busyUntil = Infinity; started = false; loading();
   pieces.prepare(load); E.start({ load: load && store.canSave, music: prefs.music, onStatus: () => {}, onFail: failed });
   const ready = setInterval(() => { bar(); if (E.snapshot() || pieces.first && !pieces.waiting && E.pictureShowing()) { clearInterval(ready); started = true; bar(); busyUntil = 0; } }, 200);
@@ -314,7 +325,8 @@ setInterval(() => {
   if (store.canSave) try { observeMomentScene(); keepMoments(); } catch (e) { console.warn(e); }
   mark();
   listen();
-  const k = kind(), sig = picture(k);
+  const k = kind(); if (followDeath(k)) return;
+  const sig = picture(k);
   if (sig !== was) { was = sig; since = Date.now(); }
   if (Date.now() < busyUntil || Date.now() - since < (k === 'busy' ? 700 : 350)) return;
   const free = view.live || view.name === 'doing' || view.name === 'loading';
@@ -334,7 +346,7 @@ if (hub.embedded) fetch('hub.config.json').then(r => r.json()).then(m => {
 
 /* ---- switches ---- */
 const editable = e => e.target instanceof HTMLElement && e.target.matches('input,select');
-for (const [type, f] of [['keydown', e => scan.keyDown(e.code, e.repeat)], ['keyup', e => scan.keyUp(e.code)]]) window.addEventListener(type, e => { if (editable(e) || !['Space', 'Enter', 'NumpadEnter'].includes(e.code)) return; e.preventDefault(); e.stopImmediatePropagation(); touch = false; pressed = Date.now(); E.wakeSound(); f(e); help(); }, true);
+for (const [type, f] of [['keydown', e => scan.keyDown(e.code, e.repeat)], ['keyup', e => scan.keyUp(e.code)]]) window.addEventListener(type, e => { if (editable(e) || !['Space', 'Enter', 'NumpadEnter'].includes(e.code)) return; e.preventDefault(); e.stopImmediatePropagation(); touch = false; pressed = Date.now(); E.wakeSound(); if (!followDeath()) f(e); help(); }, true);
 window.addEventListener('pointerdown', e => { E.wakeSound(); if (e.pointerType === 'touch') { touch = true; help(); } }, true);
 window.addEventListener('blur', () => scan.clearKeys()); document.addEventListener('visibilitychange', () => scan.visibility()); window.addEventListener('resize', mark);
 $('canvas').addEventListener('contextmenu', e => e.preventDefault());
