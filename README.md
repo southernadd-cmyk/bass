@@ -10,7 +10,7 @@ Escape Union City with Foster and his robotic companion Joey. Explore rooms, ins
 - **Things I carry** opens the game's strip of items.
 - **Conversations** list each line you can say.
 - **Walk or point** walks Foster about, or points anywhere by row and square.
-- **Saving**: the game saves by itself every few seconds. Save keeps a moment, and Go back returns to a saved or earlier one, including after Foster dies.
+- **Saving**: the game saves by itself every few seconds. Save keeps a moment, and Go back returns to a saved or earlier one, including after Foster dies. New moments show familiar landmarks from the visited scene, and a recent named choice when recorded. Older saves still work with their recorded place and time.
 
 In this game a left click looks, walks, or uses what is in hand, and a right click acts. The mouse works on the picture as it always did.
 
