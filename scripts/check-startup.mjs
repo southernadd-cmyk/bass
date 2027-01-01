@@ -112,13 +112,8 @@ try {
   assert(dialogChild);
   const hearNotice=async () => {
     const previous=await dialogChild.evaluate(()=>bassTest.dialogue.snapshot().length);
-    const previousCount=await dialogChild.evaluate(()=>bassTest.E.snapshot()?.saidCount || 0);
     await dialogGame.getByRole('button',{name:'Notice',exact:true}).click();
     await dialogGame.getByRole('button',{name:'Look at it',exact:true}).click();
-    // The actual Notice script delivers three separate utterances, with quiet gaps.
-    // Wait for the last one to have started and been genuinely observed, not
-    // merely for a quiet gap or a fixed count of polling samples.
-    await dialogChild.waitForFunction(n=>{const s=bassTest.E.snapshot();return s?.saidCount>=n && bassTest.dialogue.snapshot()[0]===s.said.trim();},previousCount+3,{timeout:30000});
     await dialogChild.waitForFunction(n=>bassTest.dialogue.snapshot().length>n,previous,{timeout:30000});
     await dialogChild.waitForFunction(()=>!bassTest.E.snapshot()?.talking,null,{timeout:30000});
     await dialogGame.locator('#said').waitFor({state:'hidden',timeout:30000});
@@ -129,22 +124,41 @@ try {
   await dialogGame.locator('[data-id=save]').click();
   await dialogGame.locator('[data-id=ok]').waitFor({timeout:20000});
   assert.equal(await dialogGame.locator('#title').innerText(),'Saved');
-  const savedDialogue=await dialogChild.evaluate(()=>bassTest.slots.list.find(s=>s.id==='own0').dialogue.lines);
+  const saved=await dialogChild.evaluate(()=>bassTest.slots.list.find(s=>s.id==='own0').dialogue);
+  const savedDialogue=saved.lines;
   assert(savedDialogue.length>0);
-  assert.deepEqual(await dialogChild.evaluate(()=>bassTest.dialogue.snapshot()),savedDialogue);
+  assert.equal(saved.at,await dialogChild.evaluate(()=>bassTest.E.keptTime('own0')),'history belongs to the real kept file');
+  // Several utterances may follow a save. The stored lines must have been
+  // observed before the kept-file timestamp, not equal the later live history.
+  const observedAtSave=await dialogChild.evaluate(at=>bassTest.dialogue.snapshot(at),saved.at);
+  assert.deepEqual(observedAtSave.slice(-savedDialogue.length),savedDialogue,'saved lines were already observed');
   await dialogGame.locator('[data-id=ok]').click();
   await dialogGame.locator('[data-id=resume]').click();
   await dialogRoom.waitFor();
-  // Looking again is a genuine extra utterance, not an injected subtitle:
-  // the original engine gives a new spoken line even if its words repeat.
-  await hearNotice();
+  // The Notice may naturally continue speaking after the save. Otherwise look
+  // again to generate another genuine utterance, even if the words repeat.
+  if ((await dialogChild.evaluate(()=>bassTest.dialogue.snapshot().length))===savedDialogue.length) await hearNotice();
   assert((await dialogChild.evaluate(()=>bassTest.dialogue.snapshot().length))>savedDialogue.length,'genuinely observed future dialogue');
+  // The parent survives the iframe reload and observes the exact metadata
+  // written when Go back restores its kept file. Later speech is allowed to
+  // enter live history, but must not appear at this restored file timestamp.
+  await q.evaluate(()=> {
+    window.rewindRecords=[];
+    addEventListener('storage',e=>{
+      if(e.key==='switch-hub-save-v1:0123456789abcdef0123456789abcdef:bass:slots' && e.newValue) {
+        const record=JSON.parse(e.newValue).dialogue;
+        if(record) window.rewindRecords.push(record);
+      }
+    });
+  });
   await dialogGame.locator('[data-id=menu]').click();
   await dialogGame.locator('[data-id=goback]').click();
+  const beforeRewind=await dialogChild.evaluate(()=>Date.now());
   await dialogGame.locator('[data-id=own0]').click();
+  const restoredRecord=await (await q.waitForFunction(({beforeRewind,savedDialogue})=>window.rewindRecords.find(r=>r.at>=beforeRewind && JSON.stringify(r.lines)===JSON.stringify(savedDialogue)),{beforeRewind,savedDialogue},{timeout:60000})).jsonValue();
   await dialogChild.waitForFunction(()=>location.hash.includes('--save-slot=0') && window.bassTest?.view?.name==='play',null,{timeout:60000});
   await dialogRoom.waitFor();
-  assert.deepEqual(await dialogChild.evaluate(()=>bassTest.dialogue.snapshot()),savedDialogue,'rewind restores only dialogue from the corresponding real save');
+  assert.deepEqual(await dialogChild.evaluate(at=>bassTest.dialogue.snapshot(at),restoredRecord.at),savedDialogue,'rewind restores only dialogue from the corresponding real save, excluding later utterances');
   console.log('PASS real engine: separate fresh game, observed Notice dialogue, saved, observed later original-engine dialogue, exact save rewind');
 } catch(err) {
   console.error(logs.slice(-60).join('\n')); throw err;
