@@ -83,6 +83,8 @@ try {
   await game.getByRole('button',{name:'Notice',exact:true}).click();
   await game.getByRole('button',{name:'Look at it',exact:true}).click();
   await child.waitForFunction(()=>bassTest.dialogue.snapshot().length>0,null,{timeout:30000});
+  await child.waitForFunction(()=>!bassTest.E.snapshot()?.talking,null,{timeout:30000});
+  await game.locator('#said').waitFor({state:'hidden',timeout:30000});
   await room.waitFor({timeout:20000});
   await game.locator('[data-id=menu]').click();
   await game.locator('[data-id=save]').click();
@@ -92,6 +94,8 @@ try {
   assert(savedDialogue.length>0);
   await game.locator('[data-id=ok]').click();
   await game.locator('[data-id=resume]').click();
+  await child.waitForFunction(()=>!bassTest.E.snapshot()?.talking,null,{timeout:30000});
+  await game.locator('#said').waitFor({state:'hidden',timeout:30000});
   await room.waitFor();
   const rung=game.getByRole('button',{name:'Rung',exact:true});
   await rung.click();
