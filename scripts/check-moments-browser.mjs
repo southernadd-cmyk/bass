@@ -20,6 +20,7 @@ try {
       }, window.delayFixtureFlush || 0), stat:f=>{if (dirs.has(f)) return {}; if (!files.has(f)) throw Error('No save'); return {mtime:files.get(f).time};}, mkdir:f=>dirs.add(f), readFile:(f,o)=>{if (!files.has(f)) throw Error('No file'); const data=files.get(f).data; return o?.encoding==='utf8' && typeof data!=='string'?new TextDecoder().decode(data):data;}, writeFile:(f,data)=>files.set(f,{data,time:Date.now()})};
       window.Module.onRuntimeInitialized();
       window.FS.syncfs(true,()=>{
+      window.fixtureLoadedAuto=files.get(auto)?.data[0];
       window.__skyHotspots = {screen:100, mode:0, items:[
         {id:801,name:'Metal door',x:20,y:20,w:24,h:22}, {id:802,name:'Control panel',x:70,y:60,w:30,h:25},
         {id:803,name:'Storage locker',x:255,y:132,w:30,h:35}
@@ -176,9 +177,27 @@ try {
   await speak(3,'Future branch clue.');
   await p.evaluate(()=>{window.__skyHotspots.talking=false;window.__skySaveWanted=true;});
   await p.waitForFunction(()=>bassTest.slots.dialogue?.lines.includes('Future branch clue.'));
-  await choose('menu'); await choose('goback'); await choose(savedDialogueMoment.id);
+  await choose('menu'); await choose('goback');
+  // Force a competing write once during the actual rewind flush, as a
+  // queued autosave might do. Recovery must retry rather than silently
+  // bind the kept dialogue to the wrong world file.
+  await p.evaluate(()=>{
+    const sync=FS.syncfs; let once=true;
+    FS.syncfs=function(populate,cb){
+      if(populate!==false || !once || bassTest.view?.title!=='Going back') return sync.call(this,populate,cb);
+      once=false;
+      return sync.call(this,populate,e=>{
+        FS.writeFile('/home/web_user/saves/SKY-VM.000',new Uint8Array([255]));
+        sessionStorage.setItem('rewind-race-injected','1');
+        cb(e);
+      });
+    };
+  });
+  await choose(savedDialogueMoment.id);
   await p.waitForFunction(()=>location.hash.includes('--save-slot=0') && window.bassTest?.view?.name==='play',null,{timeout:30000});
   await p.locator('[data-id=walk]').waitFor();
+  assert.equal(await p.evaluate(()=>sessionStorage.getItem('rewind-race-injected')),'1','competing rewind write was genuinely injected');
+  assert.equal(await p.evaluate(()=>window.fixtureLoadedAuto),100,'restored world file remains the kept save');
   assert.deepEqual(await p.evaluate(()=>bassTest.dialogue.snapshot()),['Another clue.','A small clue.']);
   await choose('menu'); await choose('dialogue');
   assert.equal(await p.locator('#text').innerText(),'Another clue.');
