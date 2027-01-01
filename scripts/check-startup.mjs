@@ -154,6 +154,16 @@ try {
   await dialogGame.locator('[data-id=menu]').click();
   await dialogGame.locator('[data-id=goback]').click();
   const beforeRewind=await dialogChild.evaluate(()=>Date.now());
+  // Slow persistence and an already-pending ordinary autosave reproduced
+  // the old world overwriting the desired rewind before reload.
+  await dialogChild.evaluate(()=>{
+    const sync=FS.syncfs;
+    FS.syncfs=function(populate,cb){
+      if(populate!==false)return sync.call(this,populate,cb);
+      return sync.call(this,populate,e=>setTimeout(()=>cb?.(e),1800));
+    };
+    window.__skySaveWanted=true;
+  });
   await dialogGame.locator('[data-id=own0]').click();
   const restoredRecord=await (await q.waitForFunction(({beforeRewind,savedDialogue})=>window.rewindRecords.find(r=>r.at>=beforeRewind && JSON.stringify(r.lines)===JSON.stringify(savedDialogue)),{beforeRewind,savedDialogue},{timeout:60000})).jsonValue();
   await dialogChild.waitForFunction(()=>location.hash.includes('--save-slot=0') && window.bassTest?.view?.name==='play',null,{timeout:60000});
