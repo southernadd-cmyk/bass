@@ -1,5 +1,5 @@
 // Beneath a Steel Sky for one or two switches: the choices beside the picture.
-import { dialogueHistory } from './dialogue.mjs';
+import { dialogueHistory, dialogueSave, savedDialogue } from './dialogue.mjs';
 import * as E from './engine.mjs';
 import { aim, BUTTONS, walkSpots } from './aim.mjs';
 import { watch } from './awards.mjs';
@@ -236,17 +236,18 @@ function observeMomentScene() {
   // contribute a landmark. Not a cutscene, a keypad, dialogue or loading.
   if (!document.hidden && view.name === 'play' && place !== 101 && view.sig === picture('play')) notebook = rememberLocation(notebook, place, landmarks, Date.now());
 }
-function rememberSavedNotebook(t) {
+function rememberSavedContext(t) {
   if (!t || kind() === 'dead') return;
   const recorded = locationsAt(notebook, t);
-  if (JSON.stringify(recorded) !== JSON.stringify(slots.notebook)) { slots.notebook = recorded; saveSlots(); }
+  const spoken = dialogueSave(t, dialogue.snapshot(t));
+  if (JSON.stringify(recorded) !== JSON.stringify(slots.notebook) || JSON.stringify(spoken) !== JSON.stringify(slots.dialogue)) { slots.notebook = recorded; slots.dialogue = spoken; saveSlots(); }
 }
 // Keeps a copy of the automatic save on reaching a new place, and once a minute.
 function keepMoments() {
   if (restoringMoment) return; // do not attach the live branch to a save being restored
   const t = E.autosaveTime(); if (!t || t === lastAuto) return; const first = !lastAuto; lastAuto = t; if (kind() === 'dead') return;
   // Notebook entries are durable only up to the actual autosave timestamp.
-  rememberSavedNotebook(t);
+  rememberSavedContext(t);
   if (!slots.started) { slots.started = true; saveSlots(); }
   const place = E.snapshot()?.screen ?? null; if (first && slots.list.some(s => !s.own) && Date.now() - lastKept < 60000) return;
   if (place === lastPlace && Date.now() - lastKept < 60000) return;
@@ -255,12 +256,13 @@ function keepMoments() {
 function put({ place, own }) {
   const context = momentContext(momentScene, lastChoice, E.autosaveTime(), place);
   const limit = own ? OWN : MOMENTS, same = slots.list.filter(s => s.own === own).sort((a, b) => a.at - b.at), id = same.length >= limit ? same[0].id : [...Array(limit)].map((_, i) => `${own ? 'own' : 'auto'}${i}`).find(i => !same.some(s => s.id === i));
-  E.keep(id); slots.notebook = locationsAt(notebook, E.autosaveTime());
-  slots.list = slots.list.filter(s => s.id !== id).concat({ id, at: Date.now(), place, own, ...context, notebook: slots.notebook }); saveSlots();
+  const t = E.autosaveTime(), spoken = dialogue.snapshot(t), keptAt = E.keep(id);
+  slots.notebook = locationsAt(notebook, t); slots.dialogue = dialogueSave(t, spoken);
+  slots.list = slots.list.filter(s => s.id !== id).concat({ id, at: Date.now(), place, own, ...context, notebook: slots.notebook, dialogue: dialogueSave(keptAt, spoken) }); saveSlots();
 }
 const goBackItems = n => {
   const list = distinctMoments(slots.list).filter(s => E.isKept(s.id)).sort((a, b) => b.at - a.at).slice(0, n);
-  return list.map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at), list.length), activate: () => doing('Going back', async () => { restoringMoment = true; try { await E.useKept(s.id); } catch (e) { restoringMoment = false; throw e; } notebook = slots.notebook = locationsAt(s.notebook); saveSlots(); restart(true); }, { rest: 1e6 }) }));
+  return list.map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at), list.length), activate: () => doing('Going back', async () => { restoringMoment = true; const spoken = savedDialogue(s.dialogue, E.keptTime(s.id)); let at; try { at = await E.useKept(s.id); } catch (e) { restoringMoment = false; console.warn(e); note('Could not go back', 'Your earlier save is still kept. Try again.', menu); return; } notebook = slots.notebook = locationsAt(s.notebook); slots.dialogue = dialogueSave(at, spoken); saveSlots(); restart(true); }, { rest: 1e6 }) }));
 };
 function restart(load) { try { sessionStorage.setItem('bass-start', load ? 'load' : 'new'); } catch { /* the title screen opens instead */ } location.hash = ''; location.reload(); }
 function saveNow() {
@@ -285,7 +287,7 @@ function visited(from, entries = locationsAt(notebook).reverse(), index = 0) {
   ] });
 }
 const exitItem = () => hub.embedded ? [{ id: 'exit', label: 'Exit game', tail: true, activate: () => leaveGame() }] : [];
-const leaveGame = () => sure('Exit the game?', () => doing('Saving and closing', async () => { if (kind() === 'play' && await E.nextAutosave(E.AUTOSAVE_SECONDS * 1000 + 2000)) rememberSavedNotebook(E.autosaveTime()); if (E.isRunning()) await E.flush().catch(() => {}); hub.exit(); }, { rest: 1e6 }), () => menu());
+const leaveGame = () => sure('Exit the game?', () => doing('Saving and closing', async () => { if (kind() === 'play' && await E.nextAutosave(E.AUTOSAVE_SECONDS * 1000 + 2000)) rememberSavedContext(E.autosaveTime()); if (E.isRunning()) await E.flush().catch(() => {}); hub.exit(); }, { rest: 1e6 }), () => menu());
 const resume = () => { busyUntil = 0; const k = keep; keep = null; if (k && kind() === 'play') return root(k.id, k.page); ({ play: root, talk, dead, busy, loading })[kind()](); };
 const menu = keepId => open({ name: 'menu', title: 'Menu', items: () => [
   { id: 'resume', label: 'Back to the game', activate: resume }, ...(store.canSave ? [{ id: 'save', label: 'Save', activate: saveNow }] : []),
@@ -326,9 +328,21 @@ function settings(next) {
   ] });
 }
 function begin(load) {
-  $('game').dataset.view = 'play'; if (!load) { slots.list = slots.list.filter(s => s.own && s.id !== 'before'); slots.list.push({ id: 'before', at: Date.now(), place: null, own: true, notebook: locationsAt(slots.notebook) }); notebook = slots.notebook = []; saveSlots(); }
+  const previousDialogue = slots.dialogue;
+  $('game').dataset.view = 'play'; if (!load) { slots.list = slots.list.filter(s => s.own && s.id !== 'before'); slots.list.push({ id: 'before', at: Date.now(), place: null, own: true, notebook: locationsAt(slots.notebook) }); notebook = slots.notebook = []; slots.dialogue = null; saveSlots(); }
   busyUntil = Infinity; started = false; loading();
-  pieces.prepare(load); E.start({ load: load && store.canSave, music: prefs.music, onStatus: () => {}, onFail: failed });
+  pieces.prepare(load); E.start({ load: load && store.canSave, music: prefs.music, onStatus: () => {}, onFail: failed, onSavesReady(at, before) {
+    // The engine has populated its file store but not yet begun speaking.
+    // New game starts with no history; its "before" copy keeps the old one
+    // only if we can match that dialogue to the source file.
+    lastAuto = at;
+    const spoken = savedDialogue(previousDialogue, at);
+    if (load && store.canSave) dialogue.restore(spoken, at);
+    else if (before) {
+      const record = slots.list.find(s => s.id === 'before');
+      if (record) { record.dialogue = dialogueSave(before, spoken); saveSlots(); }
+    }
+  } });
   const ready = setInterval(() => { bar(); if (E.snapshot() || pieces.first && !pieces.waiting && E.pictureShowing()) { clearInterval(ready); started = true; bar(); busyUntil = 0; } }, 200);
 }
 
@@ -350,7 +364,7 @@ function listen() {
 }
 setInterval(() => {
   if (!E.isRunning() || view.name === 'fail') return; if (pieces.failed) return failed('The game could not be downloaded.'); bar(); if (started) pieces.keepAll();
-  if (store.canSave && Date.now() - asked > E.AUTOSAVE_SECONDS * 1000) { asked = Date.now(); E.askForSave(); }
+  if (!restoringMoment && store.canSave && Date.now() - asked > E.AUTOSAVE_SECONDS * 1000) { asked = Date.now(); E.askForSave(); }
   try { observeMomentScene(); if (store.canSave) keepMoments(); } catch (e) { console.warn(e); }
   mark();
   listen();
@@ -383,4 +397,4 @@ $('canvas').addEventListener('contextmenu', e => e.preventDefault());
 hub.start(); display = hub.display; look();
 let go = null; try { go = sessionStorage.getItem('bass-start'); sessionStorage.removeItem('bass-start'); } catch { /* no session storage */ }
 if (go) begin(go === 'load'); else title();
-window.bassTest = { E, scan, get view() { return view; }, kind, slots, get notebook() { return notebook; } };
+window.bassTest = { E, scan, get view() { return view; }, kind, slots, get notebook() { return notebook; }, dialogue };

@@ -8,7 +8,7 @@ export const isRunning = () => running;
 export const snapshot = () => { const s = window.__skyHotspots; return s && Array.isArray(s.items) ? s : null; };
 
 // music: 0 to 255. load: carry on from the automatic save.
-export function start({ load, music, onStatus, onFail }) {
+export function start({ load, music, onStatus, onFail, onSavesReady }) {
   const args = `--path=/data/games/sky-cd --language=en --subtitles --speech-volume=255 --sfx-volume=170 --music-volume=${music} ${load ? '--save-slot=0 ' : ''}sky:sky`;
   history.replaceState(null, '', `${location.pathname}${location.search}#${encodeURI(args)}`);
   // This web edition plays the original score through ScummVM's software synthesis.
@@ -22,7 +22,7 @@ export function start({ load, music, onStatus, onFail }) {
       running = true; FS = window.FS || window.Module.FS;
       // Autosave often. The setting is written after the engine has read its files back, before it reads the setting.
       const sync = FS.syncfs;
-      FS.syncfs = (populate, cb) => typeof populate !== 'boolean' || !populate ? sync.call(FS, populate, cb) : sync.call(FS, true, e => { FS.syncfs = sync; try { if (!e) { autosaveSetting(); if (!load && stat(AUTO)) keep('before'); } } catch (x) { console.warn(x); } cb(e); });
+      FS.syncfs = (populate, cb) => typeof populate !== 'boolean' || !populate ? sync.call(FS, populate, cb) : sync.call(FS, true, e => { FS.syncfs = sync; try { if (!e) { autosaveSetting(); const at = autosaveTime(); const before = !load && at ? keep('before') : 0; onSavesReady?.(at, before); } } catch (x) { console.warn(x); } cb(e); });
     },
     onAbort: () => onFail('The game stopped.'), onExit: () => onFail('The game has closed.'),
   };
@@ -90,10 +90,32 @@ export async function turnStrip(back) { await clickThing(back ? LEFT : RIGHT, LO
 const stat = f => { try { return FS.stat(f); } catch { return null; } };
 const kept = id => `${KEPT}/${id}.sav`;
 export const autosaveTime = () => { const s = FS && stat(AUTO); return s ? +s.mtime : 0; };
-export function keep(id) { if (!stat(KEPT)) FS.mkdir(KEPT); FS.writeFile(kept(id), FS.readFile(AUTO)); }
+export function keep(id) { if (!stat(KEPT)) FS.mkdir(KEPT); FS.writeFile(kept(id), FS.readFile(AUTO)); return keptTime(id); }
 export const isKept = id => !!stat(kept(id));
+export const keptTime = id => +(stat(kept(id))?.mtime || 0);
 export function drop(id) { if (isKept(id)) FS.unlink(kept(id)); }
 export const flush = () => new Promise((ok, no) => FS.syncfs(false, e => e ? no(e) : ok()));
-export async function useKept(id) { FS.writeFile(AUTO, FS.readFile(kept(id))); await flush(); }
+export async function useKept(id) {
+  const data = FS.readFile(kept(id)), module = window.Module;
+  // The old world must not autosave over the chosen rewind while IndexedDB
+  // is still flushing. Pause the real engine until the caller reloads. The
+  // retry also covers an already queued write or an engine without this hook.
+  const paused = typeof module?.pauseMainLoop === 'function' && typeof module?.resumeMainLoop === 'function';
+  if (paused) module.pauseMainLoop();
+  window.__skySaveWanted = false;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      FS.writeFile(AUTO, data);
+      const at = autosaveTime();
+      await flush();
+      const actual = FS.readFile(AUTO);
+      if (autosaveTime() === at && actual.length === data.length && actual.every((v, i) => v === data[i])) return at;
+    }
+    throw Error('The automatic save changed while restoring the kept save.');
+  } catch (e) {
+    if (paused) module.resumeMainLoop();
+    throw e;
+  }
+}
 export const askForSave = () => { window.__skySaveWanted = true; }; // the engine saves as soon as the game allows it
 export async function nextAutosave(ms = 14000) { const was = autosaveTime(); askForSave(); for (const end = Date.now() + ms; Date.now() < end;) { if (autosaveTime() > was) { await wait(300); return true; } await wait(200); } return false; }

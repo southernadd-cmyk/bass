@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { dialogueHistory } from '../site/js/dialogue.mjs';
+import { dialogueHistory, dialogueSave, savedDialogue } from '../site/js/dialogue.mjs';
 const history = dialogueHistory();
 const line = (saidCount, said, visible = true) => history.observe({ talking: true, said, saidCount }, visible);
 history.observe({ talking: false, said: 'Idle', items: [{name: 'Unchosen reply'}] }, true);
@@ -23,3 +23,21 @@ history.observe(null, true);
 line(undefined, 'Legacy');
 assert.deepEqual(history.snapshot().slice(0, 3), ['Legacy', 'Legacy', '20']);
 console.log('PASS subtitle history, polling, repeated lines, hidden tabs, legacy snapshots and bounded pages');
+
+const saved = dialogueHistory();
+saved.observe({talking:true, said:'Before', saidCount:1}, true, 100);
+saved.observe({talking:true, said:'After', saidCount:2}, true, 300);
+assert.deepEqual(saved.snapshot(200), ['Before']);
+const record = dialogueSave(200, saved.snapshot(200));
+assert.deepEqual(savedDialogue(record, 200), ['Before']);
+assert.deepEqual(savedDialogue(record, 201), []);
+assert.deepEqual(savedDialogue(undefined, 200), []);
+assert.deepEqual(savedDialogue({at:200,lines:[' ',null,'One']}, 200), ['One']);
+const restored = dialogueHistory();
+restored.restore(savedDialogue(record, 200), 200);
+assert.deepEqual(restored.snapshot(), ['Before']);
+restored.observe({talking:true,said:'New branch',saidCount:1},true,400);
+assert.deepEqual(restored.snapshot(), ['New branch','Before']);
+assert.deepEqual(restored.snapshot(200), ['Before']);
+assert.equal(savedDialogue(dialogueSave(300, Array(20).fill('One')),300).length,12);
+console.log('PASS timestamp matching, future-branch exclusion, legacy saves, restoration and bounded persistence');

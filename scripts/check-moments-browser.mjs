@@ -11,16 +11,23 @@ try {
   const p = await browser.newPage({viewport:{width:1272,height:664}, serviceWorkers:'block'});
   await p.route(entry + '**', async route => {
     if (route.request().url() === entry + 'scummvm.js') return route.fulfill({contentType:'text/javascript', body:`
-      const files = new Map(), dirs = new Set();
+      const files = new Map(), dirs = new Set(), fileKey = 'fixture-files:' + (window.bassStore.profile.id || 'standalone');
       const auto = '/home/web_user/saves/SKY-VM.000';
-      window.FS = {syncfs:(_populate, cb)=>setTimeout(()=>cb?.(), window.delayFixtureFlush || 0), stat:f=>{if (dirs.has(f)) return {}; if (!files.has(f)) throw Error('No save'); return {mtime:files.get(f).time};}, mkdir:f=>dirs.add(f), readFile:f=>{if (!files.has(f)) throw Error('No file'); return files.get(f).data;}, writeFile:(f,data)=>files.set(f,{data,time:Date.now()})};
+      window.FS = {syncfs:(populate, cb)=>setTimeout(()=>{
+        if (populate) { const data=JSON.parse(localStorage.getItem(fileKey)||'{}'); for(const [f,v] of Object.entries(data)) files.set(f,{data:new Uint8Array(v.data),time:v.time}); }
+        else localStorage.setItem(fileKey,JSON.stringify(Object.fromEntries([...files].map(([f,v])=>[f,{data:Array.from(typeof v.data==='string'?new TextEncoder().encode(v.data):v.data),time:v.time}]))));
+        cb?.();
+      }, window.delayFixtureFlush || 0), stat:f=>{if (dirs.has(f)) return {}; if (!files.has(f)) throw Error('No save'); return {mtime:files.get(f).time};}, mkdir:f=>dirs.add(f), readFile:(f,o)=>{if (!files.has(f)) throw Error('No file'); const data=files.get(f).data; return o?.encoding==='utf8' && typeof data!=='string'?new TextDecoder().decode(data):data;}, writeFile:(f,data)=>files.set(f,{data,time:Date.now()})};
       window.Module.onRuntimeInitialized();
+      window.FS.syncfs(true,()=>{
+      window.fixtureLoadedAuto=files.get(auto)?.data[0];
       window.__skyHotspots = {screen:100, mode:0, items:[
         {id:801,name:'Metal door',x:20,y:20,w:24,h:22}, {id:802,name:'Control panel',x:70,y:60,w:30,h:25},
         {id:803,name:'Storage locker',x:255,y:132,w:30,h:35}
       ]};
       window.bassPieces.keepAll=()=>{};
-      setInterval(()=>{if (window.__skySaveWanted) { window.__skySaveWanted=false; FS.writeFile(auto, new Uint8Array([window.__skyHotspots.screen])); }}, 350);
+      setInterval(()=>{if (window.__skySaveWanted) { window.__skySaveWanted=false; FS.writeFile(auto, new Uint8Array([window.__skyHotspots.screen])); FS.syncfs(false,()=>{}); }}, 350);
+      });
     `});
     const file = resolve(root, decodeURIComponent(new URL(route.request().url()).pathname.slice('/bass/'.length)) || 'index.html');
     if (!file.startsWith(root + '/')) return route.abort();
@@ -158,6 +165,49 @@ try {
   await choose('back'); await p.locator('[data-id=s801]').waitFor();
   assert.equal(await p.evaluate(()=>window.__skyHotspots.mode),5);
   console.log('PASS dialogue replay, history navigation and safe return to unanswered choices');
+  // Save the known dialogue, then hear a later line and autosave before rewinding.
+  await p.evaluate(()=>{window.__skyHotspots.mode=0;});
+  await p.locator('[data-id=walk]').waitFor();
+  await choose('menu'); await choose('save');
+  await p.locator('[data-id=ok]').waitFor({timeout:15000});
+  assert.equal(await p.locator('#title').innerText(),'Saved');
+  const savedDialogueMoment = await p.evaluate(()=>bassTest.slots.list.filter(s=>s.own && s.dialogue?.lines.includes('Another clue.')).sort((a,b)=>b.at-a.at)[0]);
+  assert.deepEqual(savedDialogueMoment.dialogue.lines,['Another clue.','A small clue.']);
+  await choose('ok'); await choose('resume');
+  await speak(3,'Future branch clue.');
+  await p.evaluate(()=>{window.__skyHotspots.talking=false;window.__skySaveWanted=true;});
+  await p.waitForFunction(()=>bassTest.slots.dialogue?.lines.includes('Future branch clue.'));
+  await choose('menu'); await choose('goback');
+  // Force a competing write once during the actual rewind flush, as a
+  // queued autosave might do. Recovery must retry rather than silently
+  // bind the kept dialogue to the wrong world file.
+  await p.evaluate(()=>{
+    const sync=FS.syncfs; let once=true;
+    FS.syncfs=function(populate,cb){
+      if(populate!==false || !once || bassTest.view?.title!=='Going back') return sync.call(this,populate,cb);
+      once=false;
+      return sync.call(this,populate,e=>{
+        FS.writeFile('/home/web_user/saves/SKY-VM.000',new Uint8Array([255]));
+        sessionStorage.setItem('rewind-race-injected','1');
+        cb(e);
+      });
+    };
+  });
+  await choose(savedDialogueMoment.id);
+  await p.waitForFunction(()=>location.hash.includes('--save-slot=0') && window.bassTest?.view?.name==='play',null,{timeout:30000});
+  await p.locator('[data-id=walk]').waitFor();
+  assert.equal(await p.evaluate(()=>sessionStorage.getItem('rewind-race-injected')),'1','competing rewind write was genuinely injected');
+  assert.equal(await p.evaluate(()=>window.fixtureLoadedAuto),100,'restored world file remains the kept save');
+  assert.deepEqual(await p.evaluate(()=>bassTest.dialogue.snapshot()),['Another clue.','A small clue.']);
+  await choose('menu'); await choose('dialogue');
+  assert.equal(await p.locator('#text').innerText(),'Another clue.');
+  await choose('back'); await choose('resume');
+  // Reload the restored automatic save and ensure its history is bound to that file.
+  await p.evaluate(()=>bassTest.E.flush());
+  await p.reload({waitUntil:'domcontentloaded'}); await p.locator('[data-id=on]').waitFor();
+  await choose('on'); await p.locator('[data-id=walk]').waitFor();
+  assert.deepEqual(await p.evaluate(()=>bassTest.dialogue.snapshot()),['Another clue.','A small clue.']);
+  console.log('PASS saved dialogue, later autosave, rewind without future clues and Carry on');
   // New session, automatic scanning, no Next switch, simulated browser speech.
   await p.setViewportSize({width:390,height:780});
   await p.evaluate(()=>{
