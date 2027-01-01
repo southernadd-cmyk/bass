@@ -110,16 +110,18 @@ try {
   await dialogRoom.waitFor({timeout:45000});
   const dialogChild=q.frames().find(f=>f.url().includes('/bass/'));
   assert(dialogChild);
-  const hearNotice=async () => {
+  const hearNotice=async (newLines=1) => {
     const previous=await dialogChild.evaluate(()=>bassTest.dialogue.snapshot().length);
     await dialogGame.getByRole('button',{name:'Notice',exact:true}).click();
     await dialogGame.getByRole('button',{name:'Look at it',exact:true}).click();
-    await dialogChild.waitForFunction(n=>bassTest.dialogue.snapshot().length>n,previous,{timeout:30000});
+    await dialogChild.waitForFunction(n=>bassTest.dialogue.snapshot().length>=n,previous+newLines,{timeout:30000});
     await dialogChild.waitForFunction(()=>!bassTest.E.snapshot()?.talking,null,{timeout:30000});
     await dialogGame.locator('#said').waitFor({state:'hidden',timeout:30000});
     await dialogRoom.waitFor({timeout:20000});
   };
-  await hearNotice();
+  // This notice speaks twice, with a quiet gap between lines. Wait for both
+  // before saving: a save between the lines would correctly omit the second.
+  await hearNotice(2);
   await dialogGame.locator('[data-id=menu]').click();
   await dialogGame.locator('[data-id=save]').click();
   await dialogGame.locator('[data-id=ok]').waitFor({timeout:20000});
