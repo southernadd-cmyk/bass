@@ -17,10 +17,14 @@
   // The engine asks for /data/...; on GitHub Pages the game lives in a folder.
   const base = new URL('./', location.href), real = window.fetch.bind(window);
   const pieces = window.bassPieces;
+  const offline = new URLSearchParams(location.search).get('hubOffline') === '1';
   window.fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input, base), path = url.pathname.replace(/\/{2,}/g, '/');
     if (url.origin !== base.origin || !path.startsWith('/data/')) return /\/scummvm\.wasm$/.test(path) ? pieces.program() : real(input, init);
-    const to = new URL(path.slice(1) + url.search, base);
+    // The Hub manifest does not accept archive extensions. Only the two
+    // already-present ScummVM theme archives get exact byte aliases.
+    const name = offline && /^\/data\/scumm(?:classic|modern)\.zip$/.test(path) ? path.replace(/\.zip$/, '.bin') : path;
+    const to = new URL(name.slice(1) + url.search, base);
     if (/\/sky\.dsk$/.test(path)) { const range = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined)).get('Range'); if (/^bytes=\d+-\d+$/.test(range || '')) return pieces.serve(range); }
     return real(input instanceof Request ? new Request(to, input) : to.href, init);
   };

@@ -16,10 +16,12 @@ def checksum(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
-def download(name, spec, cache):
+def download(name, spec, cache, cache_only=False):
     dest = cache / spec['sha256']
     if dest.exists() and checksum(dest) == spec['sha256']:
         return name, dest
+    if cache_only:
+        raise RuntimeError('Verified local CD cache is missing. Supply the authorised --game-zip first.')
     temp = dest.with_suffix('.tmp')
     print('Downloading', name, flush=True)
     request = urllib.request.Request(spec['url'], headers={'User-Agent': 'BASS-browser-build/1.0'})
@@ -36,6 +38,7 @@ def download(name, spec, cache):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--game-zip', type=Path, help='Optional local copy of the original sky-cd.zip')
+    parser.add_argument('--cache-only', action='store_true', help='Require a hash-verified local CD archive; never fetch external files')
     parser.add_argument('--cache', type=Path, default=ROOT / '.asset-cache')
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
@@ -46,7 +49,7 @@ def main():
         if args.game_zip.resolve() != dest.resolve():
             shutil.copyfile(args.game_zip, dest)
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        assets = dict(pool.map(lambda item: download(*item, args.cache), LOCK.items()))
+        assets = dict(pool.map(lambda item: download(*item, args.cache, args.cache_only), LOCK.items()))
     out = ROOT / '_site'
     if out.exists():
         shutil.rmtree(out)

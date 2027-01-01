@@ -31,7 +31,12 @@
       if (env.synth) { try { env.synth.cancel(); } catch (_) {} }
     }
     function voice() {
-      const list = englishVoices(env.synth);
+      const all = englishVoices(env.synth);
+      // Remote/default voice selection is not appropriate without a network.
+      // Search all device voices if there is no local English voice.
+      const local = env.offline?.() ? (env.synth?.getVoices() || []).filter(v => v.localService === true) : all;
+      const en = local.filter(v => /^en(?:[-_]|$)/i.test(v.lang));
+      const list = en.length ? en : local;
       return list.find(v => v.name === prefs.voiceName) || list[prefs.voiceIndex] || list[0] || null;
     }
     function utter(text, { cap, force = false, done } = {}) {
@@ -40,8 +45,9 @@
       cancel();
       const t = ++token;
       pending = done || null;
-      const u = new env.Utterance(text);
-      const v = voice(); if (v) u.voice = v;
+      const v = voice();
+      if (env.offline?.() && !v) { settle(); return; }
+      const u = new env.Utterance(text); if (v) u.voice = v;
       u.rate = prefs.rate || 1; u.pitch = prefs.pitch || 1;
       u.volume = force ? Math.max(prefs.volume ?? 1, 0.8) : (prefs.volume ?? 1);
       const finish = () => { if (t === token) settle(); };

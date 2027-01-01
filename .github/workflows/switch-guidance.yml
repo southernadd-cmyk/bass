@@ -15,6 +15,7 @@ jobs:
       - run: node scripts/check-moments.mjs
       - run: node scripts/check-dialogue.mjs
       - run: node --check site/js/game.mjs
+      - run: node scripts/check-offline.mjs
   choice-reflow:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -44,7 +45,9 @@ jobs:
         with:
           path: .asset-cache
           key: bass-cd-assets-${{ hashFiles('assets.lock.json') }}
-      - run: python scripts/build.py
+      - run: python scripts/build.py --cache-only
+      - run: python scripts/build-offline.py
       - run: npm install --no-package-lock --no-save playwright@1.56.1
       - run: npx playwright install --with-deps chromium --only-shell
       - run: node scripts/check-startup.mjs
+      - run: node scripts/check-offline-browser.mjs
