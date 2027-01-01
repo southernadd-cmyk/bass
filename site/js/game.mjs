@@ -262,7 +262,7 @@ function put({ place, own }) {
 }
 const goBackItems = n => {
   const list = distinctMoments(slots.list).filter(s => E.isKept(s.id)).sort((a, b) => b.at - a.at).slice(0, n);
-  return list.map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at), list.length), activate: () => doing('Going back', async () => { restoringMoment = true; const spoken = savedDialogue(s.dialogue, E.keptTime(s.id)); let at; try { at = await E.useKept(s.id); } catch (e) { restoringMoment = false; throw e; } notebook = slots.notebook = locationsAt(s.notebook); slots.dialogue = dialogueSave(at, spoken); saveSlots(); restart(true); }, { rest: 1e6 }) }));
+  return list.map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at), list.length), activate: () => doing('Going back', async () => { restoringMoment = true; const spoken = savedDialogue(s.dialogue, E.keptTime(s.id)); let at; try { at = await E.useKept(s.id); } catch (e) { restoringMoment = false; console.warn(e); note('Could not go back', 'Your earlier save is still kept. Try again.', menu); return; } notebook = slots.notebook = locationsAt(s.notebook); slots.dialogue = dialogueSave(at, spoken); saveSlots(); restart(true); }, { rest: 1e6 }) }));
 };
 function restart(load) { try { sessionStorage.setItem('bass-start', load ? 'load' : 'new'); } catch { /* the title screen opens instead */ } location.hash = ''; location.reload(); }
 function saveNow() {
