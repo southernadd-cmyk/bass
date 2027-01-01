@@ -13,14 +13,14 @@ try {
     if (route.request().url() === entry + 'scummvm.js') return route.fulfill({contentType:'text/javascript', body:`
       const files = new Map(), dirs = new Set();
       const auto = '/home/web_user/saves/SKY-VM.000';
-      window.FS = {syncfs:(_populate, cb)=>cb?.(), stat:f=>{if (dirs.has(f)) return {}; if (!files.has(f)) throw Error('No save'); return {mtime:files.get(f).time};}, mkdir:f=>dirs.add(f), readFile:f=>{if (!files.has(f)) throw Error('No file'); return files.get(f).data;}, writeFile:(f,data)=>files.set(f,{data,time:Date.now()})};
+      window.FS = {syncfs:(_populate, cb)=>setTimeout(()=>cb?.(), window.delayFixtureFlush || 0), stat:f=>{if (dirs.has(f)) return {}; if (!files.has(f)) throw Error('No save'); return {mtime:files.get(f).time};}, mkdir:f=>dirs.add(f), readFile:f=>{if (!files.has(f)) throw Error('No file'); return files.get(f).data;}, writeFile:(f,data)=>files.set(f,{data,time:Date.now()})};
       window.Module.onRuntimeInitialized();
       window.__skyHotspots = {screen:100, mode:0, items:[
         {id:801,name:'Metal door',x:20,y:20,w:24,h:22}, {id:802,name:'Control panel',x:70,y:60,w:30,h:25},
         {id:803,name:'Storage locker',x:255,y:132,w:30,h:35}
       ]};
       window.bassPieces.keepAll=()=>{};
-      setInterval(()=>{if (window.__skySaveWanted) { window.__skySaveWanted=false; FS.writeFile(auto, new Uint8Array([100])); }}, 350);
+      setInterval(()=>{if (window.__skySaveWanted) { window.__skySaveWanted=false; FS.writeFile(auto, new Uint8Array([window.__skyHotspots.screen])); }}, 350);
     `});
     const file = resolve(root, decodeURIComponent(new URL(route.request().url()).pathname.slice('/bass/'.length)) || 'index.html');
     if (!file.startsWith(root + '/')) return route.abort();
@@ -59,6 +59,41 @@ try {
   await choose('back'); await p.locator('#menu [data-id=resume]').waitFor(); await choose('resume');
   await p.locator('#menu [data-id=walk]').waitFor();
   console.log('PASS actual entry point: switch-operated look, manual save, named Go back moment and return');
+  // The current actual play screen is captured only after its choices render.
+  await p.waitForFunction(()=>bassTest.notebook.some(r=>r.place===100));
+  await p.evaluate(()=>{window.__skyHotspots={screen:106,mode:0,items:[
+    {id:806,name:'Lift door',x:30,y:30,w:24,h:22}, {id:807,name:'Stairs',x:70,y:60,w:30,h:25}
+  ]};});
+  await p.locator('[data-id=t806]').waitFor();
+  await p.waitForFunction(()=>bassTest.notebook.some(r=>r.place===106));
+  await choose('menu'); await choose('notebook');
+  assert.equal(await p.locator('#title').innerText(),'Visited places (1 of 2)');
+  assert.match(await p.locator('#text').innerText(),/Lift door and Stairs/);
+  const beforeVisit = await p.evaluate(()=>JSON.stringify(window.__skyHotspots));
+  await choose('older');
+  assert.match(await p.locator('#text').innerText(),/Metal door and Control panel/);
+  assert.equal(await p.locator('[data-id=older]').count(),0);
+  await choose('newer'); await choose('again');
+  assert.match(await p.locator('#announcer').innerText(),/Lift door and Stairs/);
+  assert.equal(await p.evaluate(()=>JSON.stringify(window.__skyHotspots)),beforeVisit,'review must never move Foster or change the picture');
+  await p.setViewportSize({width:390,height:780});
+  const sideFits = await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth && document.getElementById('side').scrollWidth<=document.getElementById('side').clientWidth+1);
+  assert(sideFits,'notebook fits compact view');
+  await p.setViewportSize({width:1272,height:664});
+  await choose('back'); await choose('save');
+  await p.locator('#menu [data-id=ok]').waitFor({timeout:15000});
+  assert.equal(await p.locator('#title').innerText(),'Saved');
+  assert.deepEqual(await p.evaluate(()=>bassTest.slots.list.find(s=>s.id==='own0').notebook.map(r=>r.place)),[100]);
+  assert.deepEqual(await p.evaluate(()=>bassTest.slots.notebook.map(r=>r.place)),[100,106]);
+  await choose('ok'); await choose('goback');
+  await p.evaluate(()=>{window.delayFixtureFlush=900;});
+  await choose('own0');
+  await p.waitForFunction(()=>location.hash.includes('--save-slot=0') && window.bassTest?.view?.name==='play',null,{timeout:30000});
+  await p.locator('#menu [data-id=walk]').waitFor({timeout:30000});
+  await p.waitForFunction(()=>bassTest.notebook.some(r=>r.place===100));
+  assert.deepEqual(await p.evaluate(()=>bassTest.notebook.map(r=>r.place)),[100],'rewinding must discard future branch discoveries');
+  console.log('PASS observed locations, read-only navigation, compact layout, autosave snapshot and rewind branch isolation');
+
   // Two records of one file used to arise on repeated New game, while separate
   // automatic files may genuinely be different even with identical time/place.
   await p.evaluate(() => {
@@ -146,6 +181,7 @@ try {
   await p.evaluate(()=>{window.__skyHotspots.mode=5;});
   await p.locator('[data-id=s801]').waitFor();
   assert.equal(await p.locator('[data-id=dialogue]').count(),0);
+  assert(!await p.evaluate(()=>bassTest.notebook.some(r=>r.place===106)),'new game does not inherit past notebook');
   await speak(1,'One switch clue.');
   await p.evaluate(()=>{window.__skyHotspots.talking=false;});
   await select('dialogue');
