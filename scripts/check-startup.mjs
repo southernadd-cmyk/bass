@@ -110,18 +110,21 @@ try {
   await dialogRoom.waitFor({timeout:45000});
   const dialogChild=q.frames().find(f=>f.url().includes('/bass/'));
   assert(dialogChild);
-  const hearNotice=async (newLines=1) => {
+  const hearNotice=async () => {
     const previous=await dialogChild.evaluate(()=>bassTest.dialogue.snapshot().length);
+    const previousCount=await dialogChild.evaluate(()=>bassTest.E.snapshot()?.saidCount || 0);
     await dialogGame.getByRole('button',{name:'Notice',exact:true}).click();
     await dialogGame.getByRole('button',{name:'Look at it',exact:true}).click();
-    await dialogChild.waitForFunction(n=>bassTest.dialogue.snapshot().length>=n,previous+newLines,{timeout:30000});
+    // The actual Notice script delivers three separate utterances, with quiet gaps.
+    // Wait for the last one to have started and been genuinely observed, not
+    // merely for a quiet gap or a fixed count of polling samples.
+    await dialogChild.waitForFunction(n=>{const s=bassTest.E.snapshot();return s?.saidCount>=n && bassTest.dialogue.snapshot()[0]===s.said.trim();},previousCount+3,{timeout:30000});
+    await dialogChild.waitForFunction(n=>bassTest.dialogue.snapshot().length>n,previous,{timeout:30000});
     await dialogChild.waitForFunction(()=>!bassTest.E.snapshot()?.talking,null,{timeout:30000});
     await dialogGame.locator('#said').waitFor({state:'hidden',timeout:30000});
     await dialogRoom.waitFor({timeout:20000});
   };
-  // This notice speaks twice, with a quiet gap between lines. Wait for both
-  // before saving: a save between the lines would correctly omit the second.
-  await hearNotice(2);
+  await hearNotice();
   await dialogGame.locator('[data-id=menu]').click();
   await dialogGame.locator('[data-id=save]').click();
   await dialogGame.locator('[data-id=ok]').waitFor({timeout:20000});
