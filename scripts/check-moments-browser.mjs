@@ -13,7 +13,7 @@ try {
     if (route.request().url() === entry + 'scummvm.js') return route.fulfill({contentType:'text/javascript', body:`
       const files = new Map(), dirs = new Set();
       const auto = '/home/web_user/saves/SKY-VM.000';
-      window.FS = {syncfs:(_populate, cb)=>cb?.(), stat:f=>{if (dirs.has(f)) return {}; if (!files.has(f)) throw Error('No save'); return {mtime:files.get(f).time};}, mkdir:f=>dirs.add(f), readFile:f=>{if (!files.has(f)) throw Error('No file'); return files.get(f).data;}, writeFile:(f,data)=>files.set(f,{data,time:Date.now()})};
+      window.FS = {syncfs:(_populate, cb)=>setTimeout(()=>cb?.(), window.delayFixtureFlush || 0), stat:f=>{if (dirs.has(f)) return {}; if (!files.has(f)) throw Error('No save'); return {mtime:files.get(f).time};}, mkdir:f=>dirs.add(f), readFile:f=>{if (!files.has(f)) throw Error('No file'); return files.get(f).data;}, writeFile:(f,data)=>files.set(f,{data,time:Date.now()})};
       window.Module.onRuntimeInitialized();
       window.__skyHotspots = {screen:100, mode:0, items:[
         {id:801,name:'Metal door',x:20,y:20,w:24,h:22}, {id:802,name:'Control panel',x:70,y:60,w:30,h:25},
@@ -85,7 +85,9 @@ try {
   assert.equal(await p.locator('#title').innerText(),'Saved');
   assert.deepEqual(await p.evaluate(()=>bassTest.slots.list.find(s=>s.id==='own0').notebook.map(r=>r.place)),[100]);
   assert.deepEqual(await p.evaluate(()=>bassTest.slots.notebook.map(r=>r.place)),[100,106]);
-  await choose('ok'); await choose('goback'); await choose('own0');
+  await choose('ok'); await choose('goback');
+  await p.evaluate(()=>{window.delayFixtureFlush=900;});
+  await choose('own0');
   await p.waitForFunction(()=>location.hash.includes('--save-slot=0') && window.bassTest?.view?.name==='play',null,{timeout:30000});
   await p.locator('#menu [data-id=walk]').waitFor({timeout:30000});
   await p.waitForFunction(()=>bassTest.notebook.some(r=>r.place===100));

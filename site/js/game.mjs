@@ -222,7 +222,7 @@ const dead = () => open({ name: 'dead', live: true, title: 'That went badly', te
 /* ---- saving and going back ---- */
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'less than a minute ago' : m === 1 ? '1 minute ago' : m < 60 ? `${m} minutes ago` : m < 1440 ? `${Math.round(m / 60)} hours ago` : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }); };
 const MOMENTS = 8, OWN = 5;
-let lastAuto = 0, lastKept = 0, lastPlace = null, momentScene = null;
+let lastAuto = 0, lastKept = 0, lastPlace = null, momentScene = null, restoringMoment = false;
 // Do not label a save from a scene entered after the engine wrote it. The
 // moment must have been observed before the autosave timestamp. Unknown or
 // legacy moments keep their old elapsed-time and place fallback.
@@ -243,6 +243,7 @@ function rememberSavedNotebook(t) {
 }
 // Keeps a copy of the automatic save on reaching a new place, and once a minute.
 function keepMoments() {
+  if (restoringMoment) return; // do not attach the live branch to a save being restored
   const t = E.autosaveTime(); if (!t || t === lastAuto) return; const first = !lastAuto; lastAuto = t; if (kind() === 'dead') return;
   // Notebook entries are durable only up to the actual autosave timestamp.
   rememberSavedNotebook(t);
@@ -259,7 +260,7 @@ function put({ place, own }) {
 }
 const goBackItems = n => {
   const list = distinctMoments(slots.list).filter(s => E.isKept(s.id)).sort((a, b) => b.at - a.at).slice(0, n);
-  return list.map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at), list.length), activate: () => doing('Going back', async () => { await E.useKept(s.id); notebook = slots.notebook = locationsAt(s.notebook); saveSlots(); restart(true); }, { rest: 1e6 }) }));
+  return list.map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at), list.length), activate: () => doing('Going back', async () => { restoringMoment = true; try { await E.useKept(s.id); } catch (e) { restoringMoment = false; throw e; } notebook = slots.notebook = locationsAt(s.notebook); saveSlots(); restart(true); }, { rest: 1e6 }) }));
 };
 function restart(load) { try { sessionStorage.setItem('bass-start', load ? 'load' : 'new'); } catch { /* the title screen opens instead */ } location.hash = ''; location.reload(); }
 function saveNow() {
