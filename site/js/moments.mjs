@@ -32,3 +32,28 @@ export function momentWords(slot, index, when, total = 1) {
   const action = short(slot.action, 56), note = action ? `${time}. Last choice: ${action}.` : time;
   return { label, note, speak: `${label}. ${note}`, ariaLabel: `${label}. ${note}` };
 }
+
+// A small journal of distinct, actually observed locations. A snapshot cut at
+// an autosave time excludes places reached later; snapshots also accompany
+// kept save files, so rewinding or starting again never imports later clues.
+// Older saves without a notebook begin recording from the restored visit.
+const LIMIT = 256;
+export function locationsAt(records, time = Infinity) {
+  const seen = new Set(), list = [];
+  if (!Array.isArray(records)) return list;
+  for (const r of records) {
+    if (!Number.isSafeInteger(r?.place) || r.place < 0 || !Number.isFinite(r.at) || r.at < 0 || r.at > time || seen.has(r.place) || !Array.isArray(r.landmarks)) continue;
+    const landmarks = landmarksFor(r.landmarks.map(name => ({ name })));
+    if (!landmarks.length) continue;
+    seen.add(r.place);
+    list.push({ place: r.place, at: r.at, landmarks });
+    if (list.length === LIMIT) break;
+  }
+  return list;
+}
+export function rememberLocation(records, place, landmarks, at) {
+  if (records.length >= LIMIT || records.some(r => r.place === place)) return records;
+  const added = locationsAt([{ place, landmarks, at }]);
+  return added.length ? [...records, ...added] : records;
+}
+export const locationWords = r => `Near ${r.landmarks.join(' and ')}. A place you have already seen.`;

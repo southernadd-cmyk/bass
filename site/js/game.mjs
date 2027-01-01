@@ -4,13 +4,16 @@ import * as E from './engine.mjs';
 import { aim, BUTTONS, walkSpots } from './aim.mjs';
 import { watch } from './awards.mjs';
 import { helpLine, lessonLine, modeNote } from './controls.mjs';
-import { landmarksFor, momentContext, momentWords, distinctMoments } from './moments.mjs';
+import { landmarksFor, momentContext, momentWords, distinctMoments, locationsAt, rememberLocation, locationWords } from './moments.mjs';
 const $ = id => document.getElementById(id), store = window.bassStore;
 const saved = store.read('prefs') || {}, prefs = { music: 160, largeText: false, highContrast: false, highlight: 'yellow', lettering: 'game', ...saved.game };
 const scanPrefs = { ...ScanCore.defaultPrefs(), ...saved.scan }, voice = { enabled: true, voiceName: null, voiceIndex: 0, rate: 1, pitch: 1, volume: 1, ...saved.voice };
 const COLOURS = { yellow: '#ffd84d', cyan: '#5fe9ff', white: '#ffffff', pink: '#ff9ad5' };
 const slots = { started: false, list: [], ...store.read('slots') }; // list: {id, at, place, own, landmarks?, action?}
 slots.list = distinctMoments(slots.list);
+// Observed places this session, plus the subset belonging to the last saved game.
+// A restored moment carries its own notebook, rather than the future branch's.
+let notebook = locationsAt(slots.notebook);
 const savePrefs = () => store.write('prefs', { game: prefs, scan: scanPrefs, voice }), saveSlots = () => store.write('slots', slots);
 const hasAwards = new Set(); let award = null; // award: the one just earned, shown for a while in place of the switch reminder
 let view = null, touch = false, busyUntil = 0, display = {};
@@ -229,10 +232,20 @@ function observeMomentScene() {
   const place = s.screen, landmarks = landmarksFor(things());
   if (momentScene?.place !== place) momentScene = { place, since: Date.now(), landmarks };
   else if (!momentScene.landmarks.length && landmarks.length) momentScene = { place, since: Date.now(), landmarks };
+  // Only a real, settled play screen whose choices have been presented can
+  // contribute a landmark. Not a cutscene, a keypad, dialogue or loading.
+  if (!document.hidden && view.name === 'play' && place !== 101 && view.sig === picture('play')) notebook = rememberLocation(notebook, place, landmarks, Date.now());
+}
+function rememberSavedNotebook(t) {
+  if (!t || kind() === 'dead') return;
+  const recorded = locationsAt(notebook, t);
+  if (JSON.stringify(recorded) !== JSON.stringify(slots.notebook)) { slots.notebook = recorded; saveSlots(); }
 }
 // Keeps a copy of the automatic save on reaching a new place, and once a minute.
 function keepMoments() {
   const t = E.autosaveTime(); if (!t || t === lastAuto) return; const first = !lastAuto; lastAuto = t; if (kind() === 'dead') return;
+  // Notebook entries are durable only up to the actual autosave timestamp.
+  rememberSavedNotebook(t);
   if (!slots.started) { slots.started = true; saveSlots(); }
   const place = E.snapshot()?.screen ?? null; if (first && slots.list.some(s => !s.own) && Date.now() - lastKept < 60000) return;
   if (place === lastPlace && Date.now() - lastKept < 60000) return;
@@ -241,11 +254,12 @@ function keepMoments() {
 function put({ place, own }) {
   const context = momentContext(momentScene, lastChoice, E.autosaveTime(), place);
   const limit = own ? OWN : MOMENTS, same = slots.list.filter(s => s.own === own).sort((a, b) => a.at - b.at), id = same.length >= limit ? same[0].id : [...Array(limit)].map((_, i) => `${own ? 'own' : 'auto'}${i}`).find(i => !same.some(s => s.id === i));
-  E.keep(id); slots.list = slots.list.filter(s => s.id !== id).concat({ id, at: Date.now(), place, own, ...context }); saveSlots();
+  E.keep(id); slots.notebook = locationsAt(notebook, E.autosaveTime());
+  slots.list = slots.list.filter(s => s.id !== id).concat({ id, at: Date.now(), place, own, ...context, notebook: slots.notebook }); saveSlots();
 }
 const goBackItems = n => {
   const list = distinctMoments(slots.list).filter(s => E.isKept(s.id)).sort((a, b) => b.at - a.at).slice(0, n);
-  return list.map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at), list.length), activate: () => doing('Going back', async () => { await E.useKept(s.id); restart(true); }, { rest: 1e6 }) }));
+  return list.map((s, i) => ({ id: s.id, ...momentWords(s, i, ago(s.at), list.length), activate: () => doing('Going back', async () => { await E.useKept(s.id); notebook = slots.notebook = locationsAt(s.notebook); saveSlots(); restart(true); }, { rest: 1e6 }) }));
 };
 function restart(load) { try { sessionStorage.setItem('bass-start', load ? 'load' : 'new'); } catch { /* the title screen opens instead */ } location.hash = ''; location.reload(); }
 function saveNow() {
@@ -256,13 +270,27 @@ function saveNow() {
 }
 const sure = (title, yes, no) => open({ name: 'sure', title, say: title, items: () => [{ id: 'no', label: 'No', activate: () => no() }, { id: 'yes', label: 'Yes', activate: yes }] });
 const note = (title, text, next) => open({ name: 'note', title, text, say: `${title}. ${text}`, items: () => [{ id: 'ok', label: 'Carry on', activate: () => next() }] });
+// Frozen, read-only pages: no world action, pointer movement or save. The names
+// come from the visited screen and are landmarks, not inferred room names.
+function visited(from, entries = locationsAt(notebook).reverse(), index = 0) {
+  const title = entries.length ? `Visited places (${index + 1} of ${entries.length})` : 'Visited places';
+  const text = entries.length ? locationWords(entries[index]) : 'No places recorded yet. Only places you have already seen are added.';
+  const defer = talking;
+  open({ name: 'notebook', title, text, say: defer ? null : `${title}. ${text}`, deferred: defer, items: () => [
+    ...(entries.length ? [{ id: 'again', label: 'Read again', activate: () => visited(from, entries, index) }] : []),
+    ...(index + 1 < entries.length ? [{ id: 'older', label: 'Earlier place', activate: () => visited(from, entries, index + 1) }] : []),
+    ...(index > 0 ? [{ id: 'newer', label: 'Later place', activate: () => visited(from, entries, index - 1) }] : []),
+    back(from),
+  ] });
+}
 const exitItem = () => hub.embedded ? [{ id: 'exit', label: 'Exit game', tail: true, activate: () => leaveGame() }] : [];
-const leaveGame = () => sure('Exit the game?', () => doing('Saving and closing', async () => { if (kind() === 'play') await E.nextAutosave(E.AUTOSAVE_SECONDS * 1000 + 2000); if (E.isRunning()) await E.flush().catch(() => {}); hub.exit(); }, { rest: 1e6 }), () => menu());
+const leaveGame = () => sure('Exit the game?', () => doing('Saving and closing', async () => { if (kind() === 'play' && await E.nextAutosave(E.AUTOSAVE_SECONDS * 1000 + 2000)) rememberSavedNotebook(E.autosaveTime()); if (E.isRunning()) await E.flush().catch(() => {}); hub.exit(); }, { rest: 1e6 }), () => menu());
 const resume = () => { busyUntil = 0; const k = keep; keep = null; if (k && kind() === 'play') return root(k.id, k.page); ({ play: root, talk, dead, busy, loading })[kind()](); };
 const menu = keepId => open({ name: 'menu', title: 'Menu', items: () => [
   { id: 'resume', label: 'Back to the game', activate: resume }, ...(store.canSave ? [{ id: 'save', label: 'Save', activate: saveNow }] : []),
   ...repeatItem(() => menu('dialogue')),
   { id: 'goback', label: 'Go back', note: 'To an earlier moment', activate: () => open({ name: 'goback', title: 'Go back to when?', items: () => [...goBackItems(13), back(menu, 'goback')] }) },
+  { id: 'notebook', label: 'Visited places', note: `${notebook.length} recorded`, speak: `Visited places. ${notebook.length} recorded.`, ariaLabel: `Visited places. ${notebook.length} recorded.`, activate: () => visited(() => menu('notebook')) },
   { id: 'how', label: 'How to play', activate: () => how(() => menu('how')) }, { id: 'set', label: 'Settings', activate: () => settings(() => menu('set')) }, ...exitItem(),
 ] }, { keepId: typeof keepId === 'string' ? keepId : null });
 
@@ -297,7 +325,7 @@ function settings(next) {
   ] });
 }
 function begin(load) {
-  $('game').dataset.view = 'play'; if (!load) { slots.list = slots.list.filter(s => s.own && s.id !== 'before'); slots.list.push({ id: 'before', at: Date.now(), place: null, own: true }); saveSlots(); }
+  $('game').dataset.view = 'play'; if (!load) { slots.list = slots.list.filter(s => s.own && s.id !== 'before'); slots.list.push({ id: 'before', at: Date.now(), place: null, own: true, notebook: locationsAt(slots.notebook) }); notebook = slots.notebook = []; saveSlots(); }
   busyUntil = Infinity; started = false; loading();
   pieces.prepare(load); E.start({ load: load && store.canSave, music: prefs.music, onStatus: () => {}, onFail: failed });
   const ready = setInterval(() => { bar(); if (E.snapshot() || pieces.first && !pieces.waiting && E.pictureShowing()) { clearInterval(ready); started = true; bar(); busyUntil = 0; } }, 200);
@@ -314,15 +342,15 @@ function listen() {
   if (now === talking || !now && t - quietSince < 700) return; talking = now; $('said').hidden = !now; // a short gap between two lines does not count
   if (now) { speech.cancel(); scan.hold(); return; }
   const item = scan.state.items[scan.state.index], go = () => { if (!talking) scan.release(); };
-  if (view.name === 'dialogue' && view.deferred) {
-    view.deferred = false; owed = false; speech.speak(view.text, go); return;
+  if (['dialogue', 'notebook'].includes(view.name) && view.deferred) {
+    view.deferred = false; owed = false; speech.speak(view.name === 'notebook' ? `${view.title}. ${view.text}` : view.text, go); return;
   }
   if (owed && item && !item.quiet) { owed = false; speech.speak(item.speak || item.label, go); } else go();
 }
 setInterval(() => {
   if (!E.isRunning() || view.name === 'fail') return; if (pieces.failed) return failed('The game could not be downloaded.'); bar(); if (started) pieces.keepAll();
   if (store.canSave && Date.now() - asked > E.AUTOSAVE_SECONDS * 1000) { asked = Date.now(); E.askForSave(); }
-  if (store.canSave) try { observeMomentScene(); keepMoments(); } catch (e) { console.warn(e); }
+  try { observeMomentScene(); if (store.canSave) keepMoments(); } catch (e) { console.warn(e); }
   mark();
   listen();
   const k = kind(); if (followDeath(k)) return;
@@ -354,4 +382,4 @@ $('canvas').addEventListener('contextmenu', e => e.preventDefault());
 hub.start(); display = hub.display; look();
 let go = null; try { go = sessionStorage.getItem('bass-start'); sessionStorage.removeItem('bass-start'); } catch { /* no session storage */ }
 if (go) begin(go === 'load'); else title();
-window.bassTest = { E, scan, get view() { return view; }, kind, slots };
+window.bassTest = { E, scan, get view() { return view; }, kind, slots, get notebook() { return notebook; } };

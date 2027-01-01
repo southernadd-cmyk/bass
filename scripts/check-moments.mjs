@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { landmarksFor, momentContext, momentWords, distinctMoments } from '../site/js/moments.mjs';
+import { landmarksFor, momentContext, momentWords, distinctMoments, locationsAt, rememberLocation, locationWords } from '../site/js/moments.mjs';
 const landmarks = landmarksFor([{ name: 'Control panel' }, { name: ' Control panel ' }, { name: 'Number 1', button: true }, { name: 'Metal door' }, {name:'Rung'}]);
 assert.deepEqual(landmarks, ['Control panel', 'Metal door']);
 const scene = { place: 2, since: 100, landmarks }, choice = { place: 2, at: 200, label: 'Look at Control panel' };
@@ -29,3 +29,19 @@ assert.notEqual(a.note, b.note);
 assert.notEqual(a.ariaLabel, b.ariaLabel);
 assert.match(a.ariaLabel, /Moment 2 of 3\. 1 minute ago/);
 console.log('PASS save labels, distinct same-minute moments, duplicate metadata for one file, recorded choices, scene guards and legacy saves');
+
+const journal0 = locationsAt(undefined);
+const journal1 = rememberLocation(journal0, 100, ['Metal door', 'Control panel'], 1000);
+const journal2 = rememberLocation(journal1, 101, ['Lift', 'Steps'], 2000);
+assert.deepEqual(journal0, [], 'observing does not mutate old snapshots');
+assert.equal(rememberLocation(journal2, 100, ['New detail'], 2100), journal2, 'revisits do not add duplicates or change old landmark names');
+assert.equal(rememberLocation(journal2, 102, [], 2200), journal2);
+assert.equal(rememberLocation(journal2, 'unknown', ['Imaginary'], 2200), journal2);
+assert.deepEqual(locationsAt(journal2, 1500), journal1, 'earlier save cannot contain later observations');
+assert.deepEqual(locationsAt(journal2, 999), []);
+assert.equal(locationWords(journal2[1]), 'Near Lift and Steps. A place you have already seen.');
+assert.deepEqual(locationsAt([{place:100,at:1000,landmarks:[null,' ','Door','Door','Exit','Extra']},{place:100,at:2000,landmarks:['Duplicate']},{place:101,at:NaN,landmarks:['Invalid']},null]), [{place:100,at:1000,landmarks:['Door','Exit']}]);
+const many = locationsAt(Array.from({length:300},(_,place)=>({place,at:1000,landmarks:['Door']})));
+assert.equal(many.length,256);
+assert.equal(rememberLocation(many,301,['Another'],3000),many);
+console.log('PASS observed locations, immutable snapshots, cutoff times, deduplication, malformed/legacy records and bounded notebook');

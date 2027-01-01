@@ -65,6 +65,19 @@ try {
   assert.equal(await child.evaluate(()=>window.midiProbeCount),0,'must not request hardware MIDI permission');
   assert.equal(await child.evaluate(()=>window.midiOutputMap.size),0,'no external hardware devices');
   assert.match(await child.evaluate(()=>location.hash),/--speech-volume=255.*--sfx-volume=170.*--music-volume=160/,'original audio settings');
+  // The original engine supplied a genuinely visited screen. Review without moving Foster.
+  await child.waitForFunction(()=>bassTest.notebook.length>0);
+  const firstVisit=await child.evaluate(()=>bassTest.notebook[0]);
+  const visitedScreen=await child.evaluate(()=>bassTest.E.snapshot().screen);
+  assert.equal(firstVisit.place,visitedScreen);
+  await game.locator('[data-id=menu]').click();
+  await game.locator('[data-id=notebook]').click();
+  assert.match(await game.locator('#title').innerText(),/Visited places/);
+  assert((await game.locator('#text').innerText()).includes(firstVisit.landmarks[0]));
+  assert.equal(await child.evaluate(()=>bassTest.E.snapshot().screen),visitedScreen);
+  await game.locator('[data-id=back]').click();
+  await game.locator('[data-id=resume]').click();
+  await room.waitFor();
   const rung=game.getByRole('button',{name:'Rung',exact:true});
   await rung.click();
   await game.getByRole('button',{name:'Use, take or talk',exact:true}).click();
