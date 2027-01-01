@@ -78,6 +78,21 @@ try {
   await game.locator('[data-id=back]').click();
   await game.locator('[data-id=resume]').click();
   await room.waitFor();
+  // Capture an authentic line in the original game, then bind that
+  // history to a manual save and rewind after taking a room object.
+  await game.getByRole('button',{name:'Notice',exact:true}).click();
+  await game.getByRole('button',{name:'Look at it',exact:true}).click();
+  await child.waitForFunction(()=>bassTest.dialogue.snapshot().length>0,null,{timeout:30000});
+  await room.waitFor({timeout:20000});
+  await game.locator('[data-id=menu]').click();
+  await game.locator('[data-id=save]').click();
+  await game.locator('[data-id=ok]').waitFor({timeout:20000});
+  assert.equal(await game.locator('#title').innerText(),'Saved');
+  const savedDialogue=await child.evaluate(()=>bassTest.slots.list.find(s=>s.id==='own0').dialogue.lines);
+  assert(savedDialogue.length>0);
+  await game.locator('[data-id=ok]').click();
+  await game.locator('[data-id=resume]').click();
+  await room.waitFor();
   const rung=game.getByRole('button',{name:'Rung',exact:true});
   await rung.click();
   await game.getByRole('button',{name:'Use, take or talk',exact:true}).click();
@@ -86,7 +101,13 @@ try {
   // actual engine state to remove the rung, rather than sampling a transition.
   await rung.waitFor({state:'detached',timeout:20000});
   assert.equal(await rung.count(),0,'real rung removed after taking it');
-  console.log('PASS real engine: Hub iframe, unresolved MIDI permission avoided, opening skipped and rung collected in '+Math.round((Date.now()-started)/1000)+'s');
+  await room.waitFor();
+  await game.locator('[data-id=menu]').click();
+  await game.locator('[data-id=goback]').click();
+  await game.locator('[data-id=own0]').click();
+  await rung.waitFor({timeout:60000});
+  assert.deepEqual(await child.evaluate(()=>bassTest.dialogue.snapshot()),savedDialogue,'rewind restores only dialogue from the corresponding real save');
+  console.log('PASS real engine: Hub iframe, unresolved MIDI permission avoided, opening skipped, rung collected, save rewound with exact history in '+Math.round((Date.now()-started)/1000)+'s');
 } catch(err) {
   console.error(logs.slice(-60).join('\n')); throw err;
 } finally {await browser.close();server.close();}
