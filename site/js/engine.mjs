@@ -95,6 +95,27 @@ export const isKept = id => !!stat(kept(id));
 export const keptTime = id => +(stat(kept(id))?.mtime || 0);
 export function drop(id) { if (isKept(id)) FS.unlink(kept(id)); }
 export const flush = () => new Promise((ok, no) => FS.syncfs(false, e => e ? no(e) : ok()));
-export async function useKept(id) { FS.writeFile(AUTO, FS.readFile(kept(id))); const at = autosaveTime(); await flush(); return at; }
+export async function useKept(id) {
+  const data = FS.readFile(kept(id)), module = window.Module;
+  // The old world must not autosave over the chosen rewind while IndexedDB
+  // is still flushing. Pause the real engine until the caller reloads. The
+  // retry also covers an already queued write or an engine without this hook.
+  const paused = typeof module?.pauseMainLoop === 'function' && typeof module?.resumeMainLoop === 'function';
+  if (paused) module.pauseMainLoop();
+  window.__skySaveWanted = false;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      FS.writeFile(AUTO, data);
+      const at = autosaveTime();
+      await flush();
+      const actual = FS.readFile(AUTO);
+      if (autosaveTime() === at && actual.length === data.length && actual.every((v, i) => v === data[i])) return at;
+    }
+    throw Error('The automatic save changed while restoring the kept save.');
+  } catch (e) {
+    if (paused) module.resumeMainLoop();
+    throw e;
+  }
+}
 export const askForSave = () => { window.__skySaveWanted = true; }; // the engine saves as soon as the game allows it
 export async function nextAutosave(ms = 14000) { const was = autosaveTime(); askForSave(); for (const end = Date.now() + ms; Date.now() < end;) { if (autosaveTime() > was) { await wait(300); return true; } await wait(200); } return false; }
