@@ -25,9 +25,11 @@ jobs:
           path: .asset-cache
           key: bass-cd-assets-${{ hashFiles('assets.lock.json') }}
       - name: Build the complete CD browser game
-        run: python scripts/build.py
+        run: python scripts/build.py --cache-only
       - name: Check game resources and browser integration
         run: node scripts/check.mjs
+      - name: Assemble verified offline snapshot after the normal build
+        run: python scripts/build-offline.py
       - name: Upload complete Pages site
         uses: actions/upload-pages-artifact@v4
         with:

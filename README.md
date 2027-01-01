@@ -46,12 +46,17 @@ The adaptation advertises 20 optional Hub achievements based on original gamepla
 ## Build and test
 
 ```sh
-python scripts/build.py      # makes _site; downloads the CD game, checked against assets.lock.json
+python scripts/build.py --game-zip /path/to/sky-cd.zip --cache-only # use an authorised local, hash-pinned CD
+python scripts/build-offline.py # after normal site checks, prepare the explicit Hub snapshot
 node scripts/check.mjs       # checks _site
 node scripts/check-moments.mjs # checks contextual save labels
 node scripts/check-dialogue.mjs # checks bounded, observed subtitle history
 node tools/serve.mjs 8162    # serves site/ with the CD files in .asset-cache/cd
 ```
+
+The explicit Switch Game Hub offline build retains the original CD data and included licence without altering either. Its snapshot contains verified bounded slices of the original `sky.dsk` (rather than caching another whole copy) and byte-identical aliases for ScummVM's two theme archives. Offline play reads only the downloaded snapshot; ordinary online play retains the existing progressively cached range-loading path. Existing legacy online range caches are not deleted. Choice speech uses only an available local device voice offline, while the original game voices and subtitles are unchanged. A missing local voice is explained, and scanning does not wait for an unavailable voice.
+
+The build and PR CI require the previously verified CD cache rather than silently obtaining new files. If the cache is absent, use an authorised local archive with `--game-zip` to verify the original pins before proceeding. The game data itself is never committed to this repository.
 
 The switch-guidance workflow also runs `node scripts/check-moments-browser.mjs`, which exercises the real wrapper with a simulated engine boundary, including save review and dialogue replay. This does not replace playtesting the original game engine or physical switches.
 

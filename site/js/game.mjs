@@ -21,7 +21,12 @@ let view = null, touch = false, busyUntil = 0, display = {};
 // Choices are not read out over the game's own voices, unless the player has just pressed a switch. The one missed is read afterwards.
 let talking = false, quietSince = 0, owed = false, pressed = 0;
 function say(text, done) { if (talking && Date.now() - pressed > 250) { owed = true; setTimeout(done, 0); } else { owed = false; speech.speak(text, done); } }
-const speech = GameSpeech.createSpeech(voice, { synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance, setTimer: (f, ms) => setTimeout(f, ms), clearTimer: t => clearTimeout(t), announce: t => { $('announcer').textContent = t; } });
+const offlineSpeech = () => new URLSearchParams(location.search).get('hubOffline') === '1' || navigator.onLine === false;
+const speech = GameSpeech.createSpeech(voice, { synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance, setTimer: (f, ms) => setTimeout(f, ms), clearTimer: t => clearTimeout(t), announce: t => { $('announcer').textContent = t; }, offline: offlineSpeech });
+const offlineNotice = () => !offlineSpeech() ? '' : speech.currentVoice() ? 'Offline choice speech uses a device voice. Original game dialogue is unchanged.' : 'Offline choice speech is unavailable. Text and original game dialogue remain available.';
+const withOfflineNote = text => [text, offlineNotice()].filter(Boolean).join('\n');
+function updateOfflineNotice() { if (view?.name === 'title' || view?.name === 'settings') { $('text').textContent = view.text = withOfflineNote(view.name === 'title' ? 'Revolution Software, 1994' : hub.embedded ? 'Switch, speech and display settings are in the hub.' : ''); revealChoice(); } }
+window.speechSynthesis?.addEventListener?.('voiceschanged', updateOfflineNotice); addEventListener('online', updateOfflineNotice); addEventListener('offline', updateOfflineNotice);
 const scan = ScanCore.createScanner({ prefs: scanPrefs, now: () => performance.now(), setTimer: (f, ms) => setTimeout(f, ms), clearTimer: t => clearTimeout(t), speak: say, say: t => speech.speak(t), render, isHidden: () => document.hidden });
 const hub = HubBridge.createBridge(window, scanPrefs, voice, { onSettings() { scan.prefsChanged({ fromHub: true }); help(); }, onDisplay(d) { display = d; look(); }, onAwards(ids) { for (const id of ids) hasAwards.add(id); } });
 
@@ -299,7 +304,7 @@ const menu = keepId => open({ name: 'menu', title: 'Menu', items: () => [
 
 /* ---- title, help and settings ---- */
 const carryOn = () => begin(true);
-const title = keepId => { pieces.prepare(slots.started, true); open({ name: 'title', title: 'Beneath a Steel Sky', text: 'Revolution Software, 1994', items: () => [
+const title = keepId => { pieces.prepare(slots.started, true); open({ name: 'title', title: 'Beneath a Steel Sky', text: withOfflineNote('Revolution Software, 1994'), items: () => [
   ...(slots.started ? [{ id: 'on', label: 'Carry on', activate: carryOn }] : []),
   { id: 'new', label: 'New game', activate: () => slots.started ? sure('Start a new game?', () => begin(false), title) : begin(false) },
   { id: 'how', label: 'How to play', activate: () => how(() => title('how')) }, { id: 'set', label: 'Settings', activate: () => settings(() => title('set')) },
@@ -313,7 +318,7 @@ function how(next) {
 function settings(next) {
   const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length], MUSIC = [160, 70, 0];
   const row = (id, label, value, change) => ({ id, label: `${label}: ${value()}`, activate: () => { change(); savePrefs(); look(); const s = { id, label: `${label}: ${value()}` }; draw(); scan.update(view.shown, { focusId: id, say: s.label }); } });
-  open({ name: 'settings', title: 'Settings', text: hub.embedded ? 'Switch, speech and display settings are in the hub.' : '', items: () => [
+  open({ name: 'settings', title: 'Settings', text: withOfflineNote(hub.embedded ? 'Switch, speech and display settings are in the hub.' : ''), items: () => [
     row('music', 'Music', () => ['Normal', 'Quiet', 'Off'][MUSIC.indexOf(prefs.music)] || 'Normal', () => { prefs.music = cycle(MUSIC, prefs.music); }),
     row('lettering', 'Lettering', () => prefs.lettering === 'plain' ? 'Plain' : 'Game', () => { prefs.lettering = prefs.lettering === 'plain' ? 'game' : 'plain'; }),
     ...(hub.embedded ? [] : [
